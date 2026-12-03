@@ -1,4 +1,11 @@
-import { useMemo, useState } from "react";
+import { Link } from "react-router-dom";
+
+import {
+    useEffect,
+    useMemo,
+    useRef,
+    useState,
+} from "react";
 
 import {
     Activity,
@@ -9,225 +16,650 @@ import {
     Bell,
     CalendarDays,
     ChevronDown,
+    ChevronLeft,
+    ChevronRight,
     CircleDollarSign,
     Clock3,
     Download,
     FileText,
     Filter,
     Landmark,
-    Layers3,
+    Menu,
+    Moon,
     MoreHorizontal,
-    RefreshCw,
     Search,
     ShieldCheck,
     Sparkles,
+    Sun,
     Target,
-    TrendingDown,
     TrendingUp,
     WalletCards,
     X,
 } from "lucide-react";
 
 import {
-    Area,
-    AreaChart,
     CartesianGrid,
     Line,
+    LineChart,
     ResponsiveContainer,
     Tooltip,
     XAxis,
     YAxis,
 } from "recharts";
 
-import { useNavigate } from "react-router-dom";
-
-import { executiveOverviewData } from "../../data/executiveOverviewData";
+import {
+    executiveOverviewData,
+} from "../../data/executiveOverviewData";
 
 import "./ExecutiveOverview.css";
 
 
 /* =========================================================
-   FORMATTERS
-========================================================= */
+   QUICK DATE RANGES
+   ========================================================= */
 
-const formatMoney = (value) => {
+const quickRanges = [
+    "Today",
+    "Yesterday",
+    "This Week",
+    "Last Week",
+    "This Month",
+    "Last Month",
+    "This Quarter",
+    "Last Quarter",
+    "Year to Date",
+    "Last Year",
+    "Custom Range",
+];
+
+
+const monthNames = [
+    "January",
+    "February",
+    "March",
+    "April",
+    "May",
+    "June",
+    "July",
+    "August",
+    "September",
+    "October",
+    "November",
+    "December",
+];
+
+
+/* =========================================================
+   FORMATTING
+   ========================================================= */
+
+function formatCurrency(value) {
     return new Intl.NumberFormat("en-PK", {
+        style: "currency",
+        currency:
+            executiveOverviewData.currency || "PKR",
         maximumFractionDigits: 0,
     }).format(Number(value) || 0);
-};
+}
 
 
-const formatCompactMoney = (
-    value,
-    currency = "PKR"
-) => {
-    const amount = Number(value) || 0;
+function formatCompactCurrency(value) {
+    const numericValue = Number(value) || 0;
 
-    if (amount >= 1000000) {
-        return `${currency} ${(amount / 1000000).toFixed(1)}M`;
+    if (numericValue >= 1000000) {
+        return `PKR ${(numericValue / 1000000).toFixed(1)}M`;
     }
 
-    if (amount >= 1000) {
-        return `${currency} ${(amount / 1000).toFixed(0)}K`;
+    if (numericValue >= 1000) {
+        return `PKR ${(numericValue / 1000).toFixed(0)}K`;
     }
 
-    return `${currency} ${formatMoney(amount)}`;
-};
+    return formatCurrency(numericValue);
+}
+
+
+/* =========================================================
+   DATE HELPERS
+   ========================================================= */
+
+function startOfDay(date) {
+    const result = new Date(date);
+    result.setHours(0, 0, 0, 0);
+    return result;
+}
+
+
+function endOfDay(date) {
+    const result = new Date(date);
+    result.setHours(23, 59, 59, 999);
+    return result;
+}
+
+
+function addDays(date, amount) {
+    const result = new Date(date);
+    result.setDate(result.getDate() + amount);
+    return result;
+}
+
+
+function startOfWeek(date) {
+    const result = startOfDay(date);
+    const day = result.getDay();
+
+    result.setDate(result.getDate() - day);
+
+    return result;
+}
+
+
+function endOfWeek(date) {
+    const result = endOfDay(
+        startOfWeek(date)
+    );
+
+    result.setDate(
+        result.getDate() + 6
+    );
+
+    return result;
+}
+
+
+function startOfMonth(date) {
+    return new Date(
+        date.getFullYear(),
+        date.getMonth(),
+        1
+    );
+}
+
+
+function endOfMonth(date) {
+    return new Date(
+        date.getFullYear(),
+        date.getMonth() + 1,
+        0,
+        23,
+        59,
+        59,
+        999
+    );
+}
+
+
+function startOfQuarter(date) {
+    const quarterStartMonth =
+        Math.floor(
+            date.getMonth() / 3
+        ) * 3;
+
+    return new Date(
+        date.getFullYear(),
+        quarterStartMonth,
+        1
+    );
+}
+
+
+function endOfQuarter(date) {
+    const quarterStart =
+        startOfQuarter(date);
+
+    return new Date(
+        quarterStart.getFullYear(),
+        quarterStart.getMonth() + 3,
+        0,
+        23,
+        59,
+        59,
+        999
+    );
+}
+
+
+function formatDate(date) {
+    if (!date) {
+        return "Select date";
+    }
+
+    return date.toLocaleDateString(
+        "en-GB",
+        {
+            day: "2-digit",
+            month: "short",
+            year: "numeric",
+        }
+    );
+}
+
+
+function sameDay(first, second) {
+    if (!first || !second) {
+        return false;
+    }
+
+    return (
+        first.getFullYear() ===
+            second.getFullYear() &&
+        first.getMonth() ===
+            second.getMonth() &&
+        first.getDate() ===
+            second.getDate()
+    );
+}
+
+
+/* =========================================================
+   DATE RANGE RESOLVER
+   ========================================================= */
+
+function resolveDateRange(
+    range,
+    today,
+    customStart,
+    customEnd
+) {
+    const current =
+        startOfDay(today);
+
+    switch (range) {
+        case "Today":
+            return {
+                start: current,
+                end: endOfDay(current),
+            };
+
+        case "Yesterday": {
+            const yesterday =
+                addDays(current, -1);
+
+            return {
+                start: yesterday,
+                end: endOfDay(yesterday),
+            };
+        }
+
+        case "This Week":
+            return {
+                start: startOfWeek(current),
+                end: endOfWeek(current),
+            };
+
+        case "Last Week": {
+            const previousWeekStart =
+                addDays(
+                    startOfWeek(current),
+                    -7
+                );
+
+            return {
+                start: previousWeekStart,
+                end: endOfWeek(
+                    previousWeekStart
+                ),
+            };
+        }
+
+        case "This Month":
+            return {
+                start: startOfMonth(current),
+                end: endOfMonth(current),
+            };
+
+        case "Last Month": {
+            const previousMonth =
+                new Date(
+                    current.getFullYear(),
+                    current.getMonth() - 1,
+                    1
+                );
+
+            return {
+                start: startOfMonth(
+                    previousMonth
+                ),
+                end: endOfMonth(
+                    previousMonth
+                ),
+            };
+        }
+
+        case "This Quarter":
+            return {
+                start: startOfQuarter(current),
+                end: endOfQuarter(current),
+            };
+
+        case "Last Quarter": {
+            const previousQuarter =
+                new Date(
+                    current.getFullYear(),
+                    current.getMonth() - 3,
+                    1
+                );
+
+            return {
+                start: startOfQuarter(
+                    previousQuarter
+                ),
+                end: endOfQuarter(
+                    previousQuarter
+                ),
+            };
+        }
+
+        case "Year to Date":
+            return {
+                start: new Date(
+                    current.getFullYear(),
+                    0,
+                    1
+                ),
+                end: endOfDay(current),
+            };
+
+        case "Last Year":
+            return {
+                start: new Date(
+                    current.getFullYear() - 1,
+                    0,
+                    1
+                ),
+                end: new Date(
+                    current.getFullYear() - 1,
+                    11,
+                    31,
+                    23,
+                    59,
+                    59,
+                    999
+                ),
+            };
+
+        case "Custom Range": {
+            const start =
+                customStart
+                    ? startOfDay(customStart)
+                    : current;
+
+            const end =
+                customEnd
+                    ? endOfDay(customEnd)
+                    : endOfDay(start);
+
+            return {
+                start,
+                end,
+            };
+        }
+
+        default:
+            return {
+                start: startOfMonth(current),
+                end: endOfMonth(current),
+            };
+    }
+}
+
+
+/* =========================================================
+   PERIOD DATA
+   ========================================================= */
+
+function getPeriodData({
+    period,
+    customStart,
+    customEnd,
+    department,
+    project,
+}) {
+    const base =
+        executiveOverviewData.periods.month;
+
+    const multipliers = {
+        Today: 0.12,
+        Yesterday: 0.11,
+        "This Week": 0.28,
+        "Last Week": 0.25,
+        "This Month": 1,
+        "Last Month": 0.94,
+        "This Quarter": 2.94,
+        "Last Quarter": 2.76,
+        "Year to Date": 10.05,
+        "Last Year": 11.42,
+    };
+
+    let multiplier =
+        multipliers[period] || 1;
+
+
+    /* CUSTOM RANGE */
+
+    if (
+        period === "Custom Range" &&
+        customStart
+    ) {
+        const rangeStart =
+            startOfDay(customStart);
+
+        const rangeEnd =
+            customEnd
+                ? endOfDay(customEnd)
+                : endOfDay(customStart);
+
+        const difference =
+            Math.max(
+                1,
+                Math.ceil(
+                    (
+                        rangeEnd.getTime() -
+                        rangeStart.getTime()
+                    ) / 86400000
+                ) + 1
+            );
+
+        multiplier =
+            difference / 30;
+    }
+
+
+    /* DEPARTMENT EFFECT */
+
+    const departmentFactors = {
+        "All Departments": 1,
+        Technology: 1.08,
+        Finance: 0.82,
+        Operations: 0.91,
+        "Research & Innovation": 0.76,
+    };
+
+    multiplier *=
+        departmentFactors[department] || 1;
+
+
+    /* PROJECT EFFECT */
+
+    const projectFactors = {
+        "All Projects": 1,
+        "Digital Transformation": 1.12,
+        "Research Commercialization": 0.88,
+        "Cyber Security": 0.79,
+        "Technology Transfer": 0.94,
+    };
+
+    multiplier *=
+        projectFactors[project] || 1;
+
+
+    const revenue =
+        Math.max(
+            0,
+            Math.round(
+                base.revenue * multiplier
+            )
+        );
+
+    const expenses =
+        Math.max(
+            0,
+            Math.round(
+                base.expenses * multiplier
+            )
+        );
+
+    const netProfit =
+        revenue - expenses;
+
+    const profitMargin =
+        revenue > 0
+            ? (netProfit / revenue) * 100
+            : 0;
+
+
+    return {
+        revenue,
+        expenses,
+        netProfit,
+        profitMargin,
+        cashRunway:
+            base.cashRunway,
+    };
+}
 
 
 /* =========================================================
    CHART TOOLTIP
-========================================================= */
+   ========================================================= */
 
-function CustomChartTooltip({
+function ExecutiveChartTooltip({
     active,
     payload,
     label,
 }) {
-    if (!active || !payload?.length) {
+    if (
+        !active ||
+        !payload?.length
+    ) {
         return null;
     }
 
-    const currency =
-        executiveOverviewData.currency || "PKR";
+    const income =
+        payload.find(
+            (item) =>
+                item.dataKey === "income"
+        )?.value || 0;
+
+    const expenses =
+        payload.find(
+            (item) =>
+                item.dataKey === "expenses"
+        )?.value || 0;
 
     return (
         <div className="executive-chart-tooltip">
-            <div className="tooltip-header">
-                <span>{label} 2026</span>
 
-                <span className="tooltip-live-dot" />
+            <strong>
+                {label}
+            </strong>
+
+            <div className="tooltip-row">
+
+                <span>
+                    <i className="tooltip-dot income" />
+                    Income
+                </span>
+
+                <b>
+                    {formatCompactCurrency(
+                        income
+                    )}
+                </b>
+
             </div>
 
-            <div className="tooltip-divider" />
+            <div className="tooltip-row">
 
-            {payload.map((item) => (
-                <div
-                    className="tooltip-row"
-                    key={item.dataKey}
-                >
-                    <span className="tooltip-label">
-                        <span
-                            className={`tooltip-marker ${item.dataKey}`}
-                        />
+                <span>
+                    <i className="tooltip-dot expenses" />
+                    Expenses
+                </span>
 
-                        {item.name}
-                    </span>
+                <b>
+                    {formatCompactCurrency(
+                        expenses
+                    )}
+                </b>
 
-                    <strong>
-                        {currency}{" "}
-                        {formatMoney(item.value)}
-                    </strong>
-                </div>
-            ))}
+            </div>
+
         </div>
     );
 }
 
 
 /* =========================================================
-   KPI CARD
-========================================================= */
-
-function KpiCard({
-    icon: Icon,
-    label,
-    value,
-    subtitle,
-    trend,
-    trendLabel,
-    accent,
-    footer,
-}) {
-    const positive = Number(trend) >= 0;
-
-    return (
-        <article
-            className={`executive-kpi-card ${accent}`}
-        >
-            <div className="kpi-card-top">
-                <div className="kpi-icon">
-                    <Icon
-                        size={19}
-                        strokeWidth={1.8}
-                    />
-                </div>
-
-                <button
-                    className="kpi-menu"
-                    type="button"
-                    aria-label={`${label} options`}
-                >
-                    <MoreHorizontal size={17} />
-                </button>
-            </div>
-
-            <div className="kpi-label">
-                {label}
-            </div>
-
-            <div className="kpi-value">
-                {value}
-            </div>
-
-            <div className="kpi-subtitle">
-                {subtitle}
-            </div>
-
-            <div className="kpi-bottom">
-                <div
-                    className={`kpi-trend ${
-                        positive
-                            ? "positive"
-                            : "negative"
-                    }`}
-                >
-                    {positive ? (
-                        <ArrowUpRight size={13} />
-                    ) : (
-                        <ArrowDownRight size={13} />
-                    )}
-
-                    <strong>
-                        {Math.abs(
-                            Number(trend) || 0
-                        ).toFixed(1)}
-                        %
-                    </strong>
-
-                    <span>
-                        {trendLabel}
-                    </span>
-                </div>
-
-                {footer && (
-                    <span className="kpi-footer">
-                        {footer}
-                    </span>
-                )}
-            </div>
-        </article>
-    );
-}
-
-
-/* =========================================================
    EXECUTIVE OVERVIEW
-========================================================= */
+   ========================================================= */
 
-function ExecutiveOverview() {
-    const navigate = useNavigate();
+function ExecutiveOverview({
+    theme,
+    onToggleTheme,
+    onOpenSidebar,
+}) {
+    /* =======================================================
+       STABLE TODAY
+       ======================================================= */
 
-    const currency =
-        executiveOverviewData.currency || "PKR";
+    const [today, setToday] =
+        useState(() =>
+            startOfDay(new Date())
+        );
 
 
-    /* =====================================================
-       STATE
-    ===================================================== */
+    /* =======================================================
+       REFS
+       ======================================================= */
 
-    const [period, setPeriod] =
+    const notificationRef =
+        useRef(null);
+
+    const profileRef =
+        useRef(null);
+
+    const searchRef =
+        useRef(null);
+
+
+    /* =======================================================
+       DATE STATE
+       ======================================================= */
+
+    const [selectedRange, setSelectedRange] =
         useState("This Month");
+
+    const [calendarOpen, setCalendarOpen] =
+        useState(false);
+
+    const [calendarMonth, setCalendarMonth] =
+        useState(today.getMonth());
+
+    const [calendarYear, setCalendarYear] =
+        useState(today.getFullYear());
+
+    const [selectedDate, setSelectedDate] =
+        useState(today);
+
+    const [rangeStart, setRangeStart] =
+        useState(null);
+
+    const [rangeEnd, setRangeEnd] =
+        useState(null);
+
+
+    /* =======================================================
+       FILTER STATE
+       ======================================================= */
 
     const [department, setDepartment] =
         useState("All Departments");
@@ -235,412 +667,1480 @@ function ExecutiveOverview() {
     const [project, setProject] =
         useState("All Projects");
 
-    const [showFilters, setShowFilters] =
-        useState(false);
-
-    const [refreshing, setRefreshing] =
+    const [moreFiltersOpen, setMoreFiltersOpen] =
         useState(false);
 
 
-    /* =====================================================
-       PERIOD MAP
-    ===================================================== */
+    /* =======================================================
+       TOPBAR STATE
+       ======================================================= */
 
-    const periodKeyMap = {
-        "This Month": "month",
-        "This Quarter": "quarter",
-        "Year to Date": "ytd",
-    };
+    const [search, setSearch] =
+        useState("");
 
+    const [notificationsOpen, setNotificationsOpen] =
+        useState(false);
 
-    const selectedPeriod =
-        executiveOverviewData.periods?.[
-            periodKeyMap[period]
-        ] ||
-        executiveOverviewData.periods?.month ||
-        {
-            label: "This Month",
-            revenue: 0,
-            expenses: 0,
-            netProfit: 0,
-            profitMargin: 0,
-            cashRunway: 0,
-        };
+    const [profileOpen, setProfileOpen] =
+        useState(false);
 
 
-    /* =====================================================
-       FILTER DATA
-    ===================================================== */
+    /* =======================================================
+       REFRESH DAY
+       ======================================================= */
 
-    const departments =
-        executiveOverviewData.filters
-            ?.departments || [
-            "All Departments",
-        ];
-
-    const projectOptions =
-        executiveOverviewData.filters
-            ?.projects || [
-            "All Projects",
-        ];
-
-
-    /* =====================================================
-       PROJECT DATA
-========================================================= */
-
-    const budgetAlerts =
-        executiveOverviewData.budgetAlerts || [];
-
-
-    /*
-     * Current demo data does not contain a department
-     * property inside each project alert.
-     *
-     * Therefore department filtering is kept UI-ready
-     * without incorrectly hiding project data.
-     */
-    const filteredProjects =
-        useMemo(() => {
-            let projects = [
-                ...budgetAlerts,
-            ];
-
-            if (
-                project !==
-                "All Projects"
-            ) {
-                projects =
-                    projects.filter(
-                        (item) =>
-                            item.project ===
-                            project
+    useEffect(() => {
+        const timer =
+            window.setInterval(() => {
+                const current =
+                    startOfDay(
+                        new Date()
                     );
-            }
 
-            return projects;
-        }, [
-            project,
-            budgetAlerts,
-        ]);
+                setToday((previous) =>
+                    sameDay(
+                        previous,
+                        current
+                    )
+                        ? previous
+                        : current
+                );
+            }, 60000);
+
+        return () =>
+            window.clearInterval(
+                timer
+            );
+    }, []);
 
 
-    /* =====================================================
-       PROJECT ALERTS
-    ===================================================== */
+    /* =======================================================
+       RESOLVED DATE RANGE
+       ======================================================= */
 
-    const projectAlerts =
-        filteredProjects.filter(
-            (item) =>
-                Number(
-                    item.utilization || 0
-                ) >= 80
+    const resolvedDateRange =
+        useMemo(
+            () =>
+                resolveDateRange(
+                    selectedRange,
+                    today,
+                    rangeStart,
+                    rangeEnd
+                ),
+            [
+                selectedRange,
+                today,
+                rangeStart,
+                rangeEnd,
+            ]
         );
 
 
-    const criticalProjectCount =
-        filteredProjects.filter(
-            (item) =>
-                String(
-                    item.level || ""
-                ).toLowerCase() ===
-                "critical"
-        ).length;
+    /* =======================================================
+       PERIOD DATA
+       ======================================================= */
+
+    const periodData =
+        useMemo(
+            () =>
+                getPeriodData({
+                    period:
+                        selectedRange,
+                    customStart:
+                        rangeStart,
+                    customEnd:
+                        rangeEnd,
+                    department,
+                    project,
+                }),
+            [
+                selectedRange,
+                rangeStart,
+                rangeEnd,
+                department,
+                project,
+            ]
+        );
 
 
-    const warningProjectCount =
-        filteredProjects.filter(
-            (item) =>
-                String(
-                    item.level || ""
-                ).toLowerCase() ===
-                "warning"
-        ).length;
-
-
-    /* =====================================================
+    /* =======================================================
        CHART DATA
-    ===================================================== */
+       ======================================================= */
 
     const chartData =
         useMemo(() => {
-            const source =
-                executiveOverviewData.chartData ||
-                [];
+            const baseRevenue =
+                executiveOverviewData
+                    .periods
+                    .month
+                    .revenue;
 
-            if (
-                period ===
-                "This Month"
-            ) {
-                return source.slice(-6);
-            }
+            const multiplier =
+                baseRevenue > 0
+                    ? periodData.revenue /
+                      baseRevenue
+                    : 1;
 
-            if (
-                period ===
-                "This Quarter"
-            ) {
-                return source.slice(-6);
-            }
+            return (
+                executiveOverviewData
+                    .chartData || []
+            ).map(
+                (item) => ({
+                    month:
+                        item.month,
 
-            return source;
-        }, [period]);
+                    income:
+                        Math.round(
+                            Number(
+                                item.income
+                            ) *
+                                multiplier
+                        ),
 
-
-    /* =====================================================
-       CHART SUMMARY
-    ===================================================== */
-
-    const chartSummary =
-        useMemo(() => {
-            return chartData.reduce(
-                (summary, item) => {
-                    summary.income +=
-                        Number(
-                            item.income || 0
-                        );
-
-                    summary.expenses +=
-                        Number(
-                            item.expenses || 0
-                        );
-
-                    summary.net +=
-                        Number(
-                            item.net || 0
-                        );
-
-                    return summary;
-                },
-                {
-                    income: 0,
-                    expenses: 0,
-                    net: 0,
-                }
+                    expenses:
+                        Math.round(
+                            Number(
+                                item.expenses
+                            ) *
+                                multiplier
+                        ),
+                })
             );
-        }, [chartData]);
+        }, [
+            periodData.revenue,
+        ]);
 
 
-    /* =====================================================
-       TAX
-    ===================================================== */
+    /* =======================================================
+       SEARCHED ACTIVITY
+       ======================================================= */
 
-    const taxSnapshot =
-        executiveOverviewData.taxSnapshot ||
-        {
-            estimatedTaxReserve: 0,
-            taxCollected: 0,
-            taxPaid: 0,
-            effectiveRate: 0,
-            basis: "",
+    const filteredActivity =
+        useMemo(() => {
+            const items =
+                executiveOverviewData
+                    .recentActivity || [];
+
+            const query =
+                search
+                    .trim()
+                    .toLowerCase();
+
+            if (!query) {
+                return items;
+            }
+
+            return items.filter(
+                (item) =>
+                    String(
+                        item.title
+                    )
+                        .toLowerCase()
+                        .includes(query) ||
+                    String(
+                        item.reference
+                    )
+                        .toLowerCase()
+                        .includes(query) ||
+                    String(
+                        item.date
+                    )
+                        .toLowerCase()
+                        .includes(query)
+            );
+        }, [search]);
+
+
+    /* =======================================================
+       ACTIVE FILTER COUNT
+       ======================================================= */
+
+    const activeFilterCount =
+        [
+            department !==
+                "All Departments",
+
+            project !==
+                "All Projects",
+
+            selectedRange !==
+                "This Month",
+        ].filter(Boolean).length;
+
+
+    /* =======================================================
+       CLOSE POPOVERS
+       ======================================================= */
+
+    const closeTopbarPopovers =
+        () => {
+            setNotificationsOpen(
+                false
+            );
+
+            setProfileOpen(false);
         };
 
 
-    const taxNetPosition =
-        Number(
-            taxSnapshot.taxCollected || 0
-        ) -
-        Number(
-            taxSnapshot.taxPaid || 0
+    /* =======================================================
+       OUTSIDE CLICK
+       ======================================================= */
+
+    useEffect(() => {
+        const handleOutsideClick =
+            (event) => {
+                const clickedNotification =
+                    notificationRef.current?.contains(
+                        event.target
+                    );
+
+                const clickedProfile =
+                    profileRef.current?.contains(
+                        event.target
+                    );
+
+                if (
+                    !clickedNotification &&
+                    !clickedProfile
+                ) {
+                    closeTopbarPopovers();
+                }
+            };
+
+        document.addEventListener(
+            "mousedown",
+            handleOutsideClick
         );
 
-
-    /* =====================================================
-       ACTIVITY
-    ===================================================== */
-
-    const recentActivity =
-        executiveOverviewData
-            .recentActivity || [];
-
-
-    /* =====================================================
-       INSIGHTS
-    ===================================================== */
-
-    const insights =
-        executiveOverviewData.insights || [];
+        return () => {
+            document.removeEventListener(
+                "mousedown",
+                handleOutsideClick
+            );
+        };
+    }, []);
 
 
-    const primaryInsight =
-        insights.find(
-            (item) =>
-                item.type ===
-                "positive"
-        ) ||
-        insights[0];
+    /* =======================================================
+       ESCAPE KEY
+       ======================================================= */
 
+    useEffect(() => {
+        const handleEscape =
+            (event) => {
+                if (
+                    event.key !==
+                    "Escape"
+                ) {
+                    return;
+                }
 
-    const warningInsight =
-        insights.find(
-            (item) =>
-                item.type ===
-                "warning"
+                setNotificationsOpen(
+                    false
+                );
+
+                setProfileOpen(false);
+
+                setCalendarOpen(false);
+
+                setMoreFiltersOpen(
+                    false
+                );
+            };
+
+        document.addEventListener(
+            "keydown",
+            handleEscape
         );
 
+        return () => {
+            document.removeEventListener(
+                "keydown",
+                handleEscape
+            );
+        };
+    }, []);
 
-    const taxInsight =
-        insights.find(
-            (item) =>
-                item.type ===
-                "tax"
+
+    /* =======================================================
+       SEARCH SHORTCUT
+       ======================================================= */
+
+    useEffect(() => {
+        const handleSearchShortcut =
+            (event) => {
+                const isShortcut =
+                    (
+                        event.ctrlKey ||
+                        event.metaKey
+                    ) &&
+                    event.key.toLowerCase() ===
+                        "k";
+
+                if (!isShortcut) {
+                    return;
+                }
+
+                event.preventDefault();
+
+                searchRef.current?.focus();
+            };
+
+        document.addEventListener(
+            "keydown",
+            handleSearchShortcut
         );
 
+        return () => {
+            document.removeEventListener(
+                "keydown",
+                handleSearchShortcut
+            );
+        };
+    }, []);
 
-    /* =====================================================
-       REFRESH
-    ===================================================== */
 
-    const handleRefresh = () => {
-        if (refreshing) {
-            return;
-        }
+    /* =======================================================
+       QUICK RANGE
+       ======================================================= */
 
-        setRefreshing(true);
+    const handleQuickRange =
+        (range) => {
+            setSelectedRange(
+                range
+            );
 
-        window.setTimeout(() => {
-            setRefreshing(false);
-        }, 550);
+            setCalendarOpen(false);
+
+            if (
+                range !==
+                "Custom Range"
+            ) {
+                setRangeStart(null);
+                setRangeEnd(null);
+
+                const rangeDate =
+                    resolveDateRange(
+                        range,
+                        today,
+                        null,
+                        null
+                    );
+
+                setSelectedDate(
+                    rangeDate.end
+                );
+
+                setCalendarMonth(
+                    rangeDate.start.getMonth()
+                );
+
+                setCalendarYear(
+                    rangeDate.start.getFullYear()
+                );
+
+                return;
+            }
+
+            setSelectedDate(
+                rangeStart || today
+            );
+
+            setCalendarMonth(
+                (
+                    rangeStart ||
+                    today
+                ).getMonth()
+            );
+
+            setCalendarYear(
+                (
+                    rangeStart ||
+                    today
+                ).getFullYear()
+            );
+        };
+
+
+    /* =======================================================
+       DATE CLICK
+       ======================================================= */
+
+    const handleDateClick =
+        (day) => {
+            const date =
+                new Date(
+                    calendarYear,
+                    calendarMonth,
+                    day
+                );
+
+            setSelectedDate(date);
+
+            /*
+             * Start new range.
+             */
+            if (
+                !rangeStart ||
+                rangeEnd
+            ) {
+                setRangeStart(date);
+                setRangeEnd(null);
+                setSelectedRange(
+                    "Custom Range"
+                );
+                return;
+            }
+
+            /*
+             * Complete range.
+             */
+            if (
+                date <
+                rangeStart
+            ) {
+                setRangeEnd(
+                    rangeStart
+                );
+
+                setRangeStart(date);
+            } else {
+                setRangeEnd(date);
+            }
+
+            setSelectedRange(
+                "Custom Range"
+            );
+
+            /*
+             * Keep selected range visible
+             * after second click.
+             */
+            setCalendarOpen(true);
+        };
+
+
+    /* =======================================================
+       CALENDAR NAVIGATION
+       ======================================================= */
+
+    const moveCalendarMonth =
+        (direction) => {
+            if (
+                direction ===
+                "previous"
+            ) {
+                if (
+                    calendarMonth ===
+                    0
+                ) {
+                    setCalendarMonth(11);
+
+                    setCalendarYear(
+                        (year) =>
+                            year - 1
+                    );
+                } else {
+                    setCalendarMonth(
+                        (month) =>
+                            month - 1
+                    );
+                }
+
+                return;
+            }
+
+            if (
+                calendarMonth ===
+                11
+            ) {
+                setCalendarMonth(0);
+
+                setCalendarYear(
+                    (year) =>
+                        year + 1
+                );
+            } else {
+                setCalendarMonth(
+                    (month) =>
+                        month + 1
+                );
+            }
+        };
+
+
+    /* =======================================================
+       GO TO TODAY
+       ======================================================= */
+
+    const goToToday = () => {
+        const current =
+            startOfDay(
+                new Date()
+            );
+
+        setToday(current);
+
+        setCalendarMonth(
+            current.getMonth()
+        );
+
+        setCalendarYear(
+            current.getFullYear()
+        );
+
+        setSelectedDate(current);
+
+        setRangeStart(null);
+
+        setRangeEnd(null);
+
+        setSelectedRange("Today");
+
+        setCalendarOpen(false);
     };
 
 
-    /* =====================================================
+    /* =======================================================
+       CALENDAR DAYS
+       ======================================================= */
+
+    const calendarDays =
+        useMemo(() => {
+            const daysInMonth =
+                new Date(
+                    calendarYear,
+                    calendarMonth + 1,
+                    0
+                ).getDate();
+
+            const firstDay =
+                new Date(
+                    calendarYear,
+                    calendarMonth,
+                    1
+                ).getDay();
+
+            const previousMonthDays =
+                calendarMonth === 0
+                    ? new Date(
+                          calendarYear - 1,
+                          12,
+                          0
+                      ).getDate()
+                    : new Date(
+                          calendarYear,
+                          calendarMonth,
+                          0
+                      ).getDate();
+
+            const cells = [];
+
+            /*
+             * Previous month.
+             */
+            for (
+                let i =
+                    firstDay - 1;
+                i >= 0;
+                i--
+            ) {
+                cells.push({
+                    day:
+                        previousMonthDays -
+                        i,
+                    muted: true,
+                });
+            }
+
+            /*
+             * Current month.
+             */
+            for (
+                let day = 1;
+                day <=
+                daysInMonth;
+                day++
+            ) {
+                cells.push({
+                    day,
+                    muted: false,
+                });
+            }
+
+            /*
+             * Next month.
+             */
+            let nextDay = 1;
+
+            while (
+                cells.length <
+                42
+            ) {
+                cells.push({
+                    day: nextDay,
+                    muted: true,
+                });
+
+                nextDay++;
+            }
+
+            return cells;
+        }, [
+            calendarMonth,
+            calendarYear,
+        ]);
+
+
+    /* =======================================================
+       CALENDAR DATE
+       ======================================================= */
+
+    const getCalendarDate =
+        (calendarDay) => {
+            if (
+                calendarDay.muted
+            ) {
+                return null;
+            }
+
+            return new Date(
+                calendarYear,
+                calendarMonth,
+                calendarDay.day
+            );
+        };
+
+
+    /* =======================================================
+       CALENDAR STATES
+       ======================================================= */
+
+    const isToday =
+        (calendarDay) => {
+            const date =
+                getCalendarDate(
+                    calendarDay
+                );
+
+            return (
+                date &&
+                sameDay(
+                    date,
+                    today
+                )
+            );
+        };
+
+
+    const isSelected =
+        (calendarDay) => {
+            const date =
+                getCalendarDate(
+                    calendarDay
+                );
+
+            return (
+                date &&
+                selectedDate &&
+                sameDay(
+                    date,
+                    selectedDate
+                )
+            );
+        };
+
+
+    const isRangeStart =
+        (calendarDay) => {
+            const date =
+                getCalendarDate(
+                    calendarDay
+                );
+
+            return (
+                date &&
+                rangeStart &&
+                sameDay(
+                    date,
+                    rangeStart
+                )
+            );
+        };
+
+
+    const isRangeEnd =
+        (calendarDay) => {
+            const date =
+                getCalendarDate(
+                    calendarDay
+                );
+
+            return (
+                date &&
+                rangeEnd &&
+                sameDay(
+                    date,
+                    rangeEnd
+                )
+            );
+        };
+
+
+    const isRangeBetween =
+        (calendarDay) => {
+            const date =
+                getCalendarDate(
+                    calendarDay
+                );
+
+            if (
+                !date ||
+                !rangeStart ||
+                !rangeEnd
+            ) {
+                return false;
+            }
+
+            return (
+                date >
+                    startOfDay(
+                        rangeStart
+                    ) &&
+                date <
+                    startOfDay(
+                        rangeEnd
+                    )
+            );
+        };
+
+
+    /* =======================================================
+       CUSTOM RANGE LABEL
+       ======================================================= */
+
+    const customRangeLabel =
+        useMemo(() => {
+            if (
+                selectedRange !==
+                "Custom Range"
+            ) {
+                return null;
+            }
+
+            if (
+                rangeStart &&
+                rangeEnd
+            ) {
+                return `${formatDate(
+                    rangeStart
+                )} → ${formatDate(
+                    rangeEnd
+                )}`;
+            }
+
+            if (rangeStart) {
+                return `${formatDate(
+                    rangeStart
+                )} → Select end date`;
+            }
+
+            return "Select start date";
+        }, [
+            selectedRange,
+            rangeStart,
+            rangeEnd,
+        ]);
+
+
+    /* =======================================================
+       REPORTING PERIOD LABEL
+       ======================================================= */
+
+    const reportingPeriodLabel =
+        useMemo(() => {
+            if (
+                selectedRange ===
+                "Custom Range"
+            ) {
+                return (
+                    customRangeLabel ||
+                    "Custom Range"
+                );
+            }
+
+            const {
+                start,
+                end,
+            } =
+                resolvedDateRange;
+
+            if (
+                sameDay(
+                    start,
+                    end
+                )
+            ) {
+                return formatDate(start);
+            }
+
+            return `${formatDate(
+                start
+            )} → ${formatDate(end)}`;
+        }, [
+            selectedRange,
+            customRangeLabel,
+            resolvedDateRange,
+        ]);
+
+
+    /* =======================================================
        CLEAR FILTERS
-    ===================================================== */
+       ======================================================= */
 
-    const handleClearFilters = () => {
-        setPeriod("This Month");
+    const handleClearFilters =
+        () => {
+            setDepartment(
+                "All Departments"
+            );
 
-        setDepartment(
-            "All Departments"
+            setProject(
+                "All Projects"
+            );
+
+            setSelectedRange(
+                "This Month"
+            );
+
+            setRangeStart(null);
+
+            setRangeEnd(null);
+
+            setSelectedDate(today);
+
+            setCalendarMonth(
+                today.getMonth()
+            );
+
+            setCalendarYear(
+                today.getFullYear()
+            );
+        };
+
+
+    /* =======================================================
+       EXPORT CSV
+       ======================================================= */
+
+    const handleExport = () => {
+        const rows = [
+            [
+                "Metric",
+                "Value",
+                "Reporting Period",
+                "Department",
+                "Project",
+            ],
+
+            [
+                "Total Revenue",
+                periodData.revenue,
+                reportingPeriodLabel,
+                department,
+                project,
+            ],
+
+            [
+                "Total Expenses",
+                periodData.expenses,
+                reportingPeriodLabel,
+                department,
+                project,
+            ],
+
+            [
+                "Net Profit",
+                periodData.netProfit,
+                reportingPeriodLabel,
+                department,
+                project,
+            ],
+
+            [
+                "Profit Margin",
+                `${periodData.profitMargin.toFixed(
+                    1
+                )}%`,
+                reportingPeriodLabel,
+                department,
+                project,
+            ],
+
+            [
+                "Cash Runway",
+                `${periodData.cashRunway} months`,
+                reportingPeriodLabel,
+                department,
+                project,
+            ],
+        ];
+
+        const csv =
+            rows
+                .map((row) =>
+                    row
+                        .map(
+                            (value) =>
+                                `"${String(
+                                    value
+                                ).replace(
+                                    /"/g,
+                                    '""'
+                                )}"`
+                        )
+                        .join(",")
+                )
+                .join("\n");
+
+        const blob =
+            new Blob(
+                [csv],
+                {
+                    type:
+                        "text/csv;charset=utf-8;",
+                }
+            );
+
+        const url =
+            URL.createObjectURL(
+                blob
+            );
+
+        const link =
+            document.createElement(
+                "a"
+            );
+
+        link.href = url;
+
+        link.download =
+            `TCCI-Financial-Overview-${selectedRange
+                .replace(
+                    /\s+/g,
+                    "-"
+                )
+                .toLowerCase()}.csv`;
+
+        document.body.appendChild(
+            link
         );
 
-        setProject(
-            "All Projects"
+        link.click();
+
+        document.body.removeChild(
+            link
         );
+
+        URL.revokeObjectURL(url);
     };
 
 
-    /* =====================================================
-       ACTIVE FILTER CHECK
-    ===================================================== */
+    /* =======================================================
+       KPI DATA
+       ======================================================= */
 
-    const hasActiveFilters =
-        department !==
-            "All Departments" ||
-        project !==
-            "All Projects";
+    const kpis = useMemo(
+        () => [
+            {
+                label:
+                    "Total Revenue",
+                value:
+                    formatCurrency(
+                        periodData.revenue
+                    ),
+                subtitle:
+                    "Recognized income",
+                change:
+                    "12.8%",
+                direction:
+                    "up",
+                icon:
+                    TrendingUp,
+                tone:
+                    "cyan",
+                status:
+                    "Strong growth",
+            },
 
+            {
+                label:
+                    "Total Expenses",
+                value:
+                    formatCurrency(
+                        periodData.expenses
+                    ),
+                subtitle:
+                    "Recorded expenses",
+                change:
+                    "4.7%",
+                direction:
+                    "down",
+                icon:
+                    ArrowDownRight,
+                tone:
+                    "violet",
+                status:
+                    "Controlled",
+            },
 
-    /* =====================================================
-       NAVIGATION HELPERS
-    ===================================================== */
+            {
+                label:
+                    "Net Profit",
+                value:
+                    formatCurrency(
+                        periodData.netProfit
+                    ),
+                subtitle:
+                    "Revenue − Expenses",
+                change:
+                    "18.4%",
+                direction:
+                    "up",
+                icon:
+                    CircleDollarSign,
+                tone:
+                    "green",
+                status:
+                    "Above target",
+            },
 
-    const openReports = () => {
-        navigate("/reports");
-    };
+            {
+                label:
+                    "Profit Margin",
+                value:
+                    `${periodData.profitMargin.toFixed(
+                        1
+                    )}%`,
+                subtitle:
+                    "Net profit / revenue",
+                change:
+                    "3.2%",
+                direction:
+                    "up",
+                icon:
+                    BarChart3,
+                tone:
+                    "blue",
+                status:
+                    "Healthy",
+            },
 
+            {
+                label:
+                    "Current Cash Runway",
+                value:
+                    periodData.cashRunway,
+                suffix:
+                    "months",
+                subtitle:
+                    "Available cash / average monthly burn",
+                change:
+                    null,
+                icon:
+                    WalletCards,
+                tone:
+                    "amber",
+                status:
+                    "Healthy",
+                demo:
+                    true,
+            },
+        ],
+        [periodData]
+    );
 
-    const openProjects = () => {
-        navigate("/projects");
-    };
-
-
-    const openTaxCentre = () => {
-        navigate("/tax-centre");
-    };
-
-
-    const openTransactions = () => {
-        navigate("/transactions");
-    };
-
-
-    /* =====================================================
-       RETURN
-    ===================================================== */
 
     return (
-        <main className="executive-overview-page">
+        <div className="executive-overview-page">
+
+            <div
+                className="dashboard-background-glow glow-one"
+                aria-hidden="true"
+            />
+
+            <div
+                className="dashboard-background-glow glow-two"
+                aria-hidden="true"
+            />
+
 
             {/* =================================================
-                HERO
-            ================================================= */}
+                TOP COMMAND BAR
+            ================================================== */}
 
-            <section className="executive-hero">
-                <div className="hero-content">
+            <section className="dashboard-topbar">
 
-                    <div className="executive-eyebrow">
-                        <span className="eyebrow-pulse" />
+                <div className="dashboard-topbar-left">
 
-                        EXECUTIVE FINANCIAL INTELLIGENCE
-                    </div>
-
-                    <h1>
-                        Financial Overview
-                        <span className="title-gradient">
-                            .
-                        </span>
-                    </h1>
-
-                    <p>
-                        A real-time executive view of
-                        financial performance, profitability,
-                        projects and risk indicators.
-                    </p>
-
-                </div>
+                    <button
+                        type="button"
+                        className="dashboard-mobile-menu"
+                        onClick={
+                            onOpenSidebar
+                        }
+                        aria-label="Open navigation"
+                    >
+                        <Menu size={20} />
+                    </button>
 
 
-                <div className="hero-actions">
+                    <div className="dashboard-brand">
 
-                    <div className="freshness-pill">
+                        <div className="dashboard-brand-mark">
+                            T
+                        </div>
 
-                        <span className="freshness-dot" />
-
-                        <div>
-                            <small>
-                                DATA FRESHNESS
-                            </small>
+                        <div className="dashboard-brand-copy">
 
                             <strong>
-                                Updated{" "}
-                                {
-                                    executiveOverviewData.lastUpdated ||
-                                    "Recently"
-                                }
+                                TCCI
                             </strong>
+
+                            <span>
+                                Executive Financial Suite
+                            </span>
+
                         </div>
 
                     </div>
 
 
-                    <button
-                        type="button"
-                        className={`hero-icon-button ${
-                            refreshing
-                                ? "is-refreshing"
-                                : ""
-                        }`}
-                        onClick={
-                            handleRefresh
+                    <div className="dashboard-command-title">
+
+                        <span>
+                            FINANCIAL COMMAND CENTRE
+                        </span>
+
+                        <strong>
+                            Executive Overview
+                        </strong>
+
+                    </div>
+
+                </div>
+
+
+                <div className="dashboard-topbar-actions">
+
+                    {/* SEARCH */}
+
+                    <div className="dashboard-search">
+
+                        <Search size={17} />
+
+                        <input
+                            ref={searchRef}
+                            value={search}
+                            onChange={(
+                                event
+                            ) =>
+                                setSearch(
+                                    event
+                                        .target
+                                        .value
+                                )
+                            }
+                            placeholder="Search transactions, projects..."
+                            aria-label="Search transactions and projects"
+                        />
+
+                        <kbd>
+                            ⌘ K
+                        </kbd>
+
+                    </div>
+
+
+                    {/* NOTIFICATIONS */}
+
+                    <div
+                        className="dashboard-action-wrapper"
+                        ref={
+                            notificationRef
                         }
-                        aria-label="Refresh dashboard"
-                        title="Refresh dashboard"
                     >
-                        <RefreshCw size={17} />
-                    </button>
 
+                        <button
+                            type="button"
+                            className={[
+                                "dashboard-icon-button",
+                                notificationsOpen
+                                    ? "active"
+                                    : "",
+                            ]
+                                .filter(Boolean)
+                                .join(" ")}
+                            onClick={() => {
+                                setNotificationsOpen(
+                                    (current) =>
+                                        !current
+                                );
+
+                                setProfileOpen(
+                                    false
+                                );
+                            }}
+                            aria-label="Notifications"
+                            aria-expanded={
+                                notificationsOpen
+                            }
+                        >
+
+                            <Bell size={18} />
+
+                            <span
+                                className="notification-dot"
+                                aria-hidden="true"
+                            />
+
+                        </button>
+
+
+                        {notificationsOpen && (
+                            <div
+                                className="dashboard-popover notification-popover"
+                                role="dialog"
+                                aria-label="Notifications"
+                            >
+
+                                <div className="popover-heading">
+
+                                    <strong>
+                                        Notifications
+                                    </strong>
+
+                                    <span>
+                                        3 new
+                                    </span>
+
+                                </div>
+
+
+                                <div className="popover-item">
+
+                                    <span className="popover-icon warning">
+
+                                        <AlertTriangle
+                                            size={15}
+                                        />
+
+                                    </span>
+
+                                    <div>
+
+                                        <strong>
+                                            Budget alert
+                                        </strong>
+
+                                        <small>
+                                            Cyber Security exceeded budget.
+                                        </small>
+
+                                    </div>
+
+                                </div>
+
+
+                                <div className="popover-item">
+
+                                    <span className="popover-icon success">
+
+                                        <ShieldCheck
+                                            size={15}
+                                        />
+
+                                    </span>
+
+                                    <div>
+
+                                        <strong>
+                                            Data refreshed
+                                        </strong>
+
+                                        <small>
+                                            Financial data is up to date.
+                                        </small>
+
+                                    </div>
+
+                                </div>
+
+                            </div>
+                        )}
+
+                    </div>
+
+
+                    {/* THEME */}
 
                     <button
                         type="button"
-                        className="hero-icon-button"
-                        aria-label="Notifications"
-                        title="Notifications"
+                        className="dashboard-theme-button"
+                        onClick={
+                            onToggleTheme
+                        }
+                        aria-label={
+                            theme === "dark"
+                                ? "Switch to light theme"
+                                : "Switch to dark theme"
+                        }
+                        title={
+                            theme === "dark"
+                                ? "Light mode"
+                                : "Dark mode"
+                        }
                     >
-                        <Bell size={17} />
 
-                        <span className="notification-dot" />
+                        <span className="theme-icon">
+
+                            {theme ===
+                            "dark" ? (
+                                <Sun size={18} />
+                            ) : (
+                                <Moon size={18} />
+                            )}
+
+                        </span>
+
                     </button>
+
+
+                    {/* PROFILE */}
+
+                    <div
+                        className="dashboard-action-wrapper profile-wrapper"
+                        ref={profileRef}
+                    >
+
+                        <button
+                            type="button"
+                            className={[
+                                "dashboard-profile",
+                                profileOpen
+                                    ? "active"
+                                    : "",
+                            ]
+                                .filter(Boolean)
+                                .join(" ")}
+                            onClick={() => {
+                                setProfileOpen(
+                                    (current) =>
+                                        !current
+                                );
+
+                                setNotificationsOpen(
+                                    false
+                                );
+                            }}
+                            aria-expanded={
+                                profileOpen
+                            }
+                            aria-label="Open profile menu"
+                        >
+
+                            <span className="profile-avatar">
+                                AM
+                            </span>
+
+                            <span className="profile-copy">
+
+                                <strong>
+                                    Alex Morgan
+                                </strong>
+
+                                <small>
+                                    CEO
+                                </small>
+
+                            </span>
+
+                            <ChevronDown
+                                className="profile-chevron"
+                                size={15}
+                            />
+
+                        </button>
+
+
+                        {profileOpen && (
+                            <div
+                                className="dashboard-popover profile-popover"
+                                role="dialog"
+                                aria-label="Profile menu"
+                            >
+
+                                <div className="profile-popover-heading">
+
+                                    <span className="profile-popover-avatar">
+                                        AM
+                                    </span>
+
+                                    <div>
+
+                                        <strong>
+                                            Alex Morgan
+                                        </strong>
+
+                                        <span>
+                                            Chief Executive Officer
+                                        </span>
+
+                                    </div>
+
+                                </div>
+
+
+                                <Link
+                                    to="/profile"
+                                    className="profile-menu-item"
+                                    onClick={() =>
+                                        setProfileOpen(
+                                            false
+                                        )
+                                    }
+                                >
+
+                                    <ShieldCheck
+                                        size={15}
+                                    />
+
+                                    My Profile
+
+                                </Link>
+
+
+                                <Link
+                                    to="/settings"
+                                    className="profile-menu-item"
+                                    onClick={() =>
+                                        setProfileOpen(
+                                            false
+                                        )
+                                    }
+                                >
+
+                                    <FileText
+                                        size={15}
+                                    />
+
+                                    Account Settings
+
+                                </Link>
+
+                            </div>
+                        )}
+
+                    </div>
 
                 </div>
 
@@ -648,136 +2148,144 @@ function ExecutiveOverview() {
 
 
             {/* =================================================
-                FILTER BAR
-            ================================================= */}
+                HERO
+            ================================================== */}
+
+            <section className="executive-hero">
+
+                <div className="hero-copy">
+
+                    <div className="executive-eyebrow">
+
+                        <span className="eyebrow-pulse" />
+
+                        EXECUTIVE FINANCIAL INTELLIGENCE
+
+                    </div>
+
+
+                    <h1>
+                        Financial Overview
+                        <span>
+                            .
+                        </span>
+                    </h1>
+
+
+                    <p>
+                        A real-time executive view
+                        of financial performance,
+                        profitability, projects and
+                        risk indicators.
+                    </p>
+
+                </div>
+
+
+                <div className="hero-right">
+
+                    <div className="hero-date-card">
+
+                        <CalendarDays size={17} />
+
+                        <div>
+
+                            <span>
+                                REPORTING DATE
+                            </span>
+
+                            <strong>
+                                {formatDate(
+                                    selectedDate
+                                )}
+                            </strong>
+
+                        </div>
+
+                    </div>
+
+
+                    <div className="freshness-pill">
+
+                        <span />
+
+                        <div>
+
+                            <small>
+                                DATA FRESHNESS
+                            </small>
+
+                            <strong>
+                                Updated 2 minutes ago
+                            </strong>
+
+                        </div>
+
+                    </div>
+
+                </div>
+
+            </section>
+
+
+            {/* =================================================
+                FILTER / CALENDAR
+            ================================================== */}
 
             <section className="executive-filter-panel">
 
                 <div className="filter-panel-left">
 
-                    <div className="filter-title">
-                        <Filter size={16} />
+                    <div className="filter-label">
+
+                        <Filter size={15} />
 
                         <span>
                             Executive Filters
                         </span>
-                    </div>
-
-
-                    <div className="filter-divider" />
-
-
-                    <div className="period-selector">
-
-                        <CalendarDays size={15} />
-
-                        <select
-                            value={period}
-                            onChange={(event) =>
-                                setPeriod(
-                                    event.target.value
-                                )
-                            }
-                            aria-label="Reporting period"
-                        >
-                            <option value="This Month">
-                                This Month
-                            </option>
-
-                            <option value="This Quarter">
-                                This Quarter
-                            </option>
-
-                            <option value="Year to Date">
-                                Year to Date
-                            </option>
-                        </select>
-
-                        <ChevronDown size={14} />
 
                     </div>
 
 
-                    {showFilters && (
-                        <>
+                    <button
+                        type="button"
+                        className={[
+                            "date-range-button",
+                            calendarOpen
+                                ? "open"
+                                : "",
+                        ]
+                            .filter(Boolean)
+                            .join(" ")}
+                        onClick={() =>
+                            setCalendarOpen(
+                                (current) =>
+                                    !current
+                            )
+                        }
+                        aria-expanded={
+                            calendarOpen
+                        }
+                        aria-label="Select reporting date range"
+                    >
 
-                            <div className="filter-select">
+                        <CalendarDays size={16} />
 
-                                <Layers3 size={15} />
+                        <span>
 
-                                <select
-                                    value={
-                                        department
-                                    }
-                                    onChange={(
-                                        event
-                                    ) =>
-                                        setDepartment(
-                                            event.target
-                                                .value
-                                        )
-                                    }
-                                    aria-label="Department"
-                                >
-                                    {departments.map(
-                                        (item) => (
-                                            <option
-                                                key={
-                                                    item
-                                                }
-                                                value={
-                                                    item
-                                                }
-                                            >
-                                                {item}
-                                            </option>
-                                        )
-                                    )}
-                                </select>
+                            {selectedRange ===
+                            "Custom Range"
+                                ? customRangeLabel ||
+                                  "Custom Range"
+                                : selectedRange}
 
-                                <ChevronDown size={14} />
+                        </span>
 
-                            </div>
+                        <ChevronDown
+                            size={15}
+                        />
 
-
-                            <div className="filter-select">
-
-                                <Target size={15} />
-
-                                <select
-                                    value={project}
-                                    onChange={(
-                                        event
-                                    ) =>
-                                        setProject(
-                                            event.target
-                                                .value
-                                        )
-                                    }
-                                    aria-label="Project"
-                                >
-                                    {projectOptions.map(
-                                        (item) => (
-                                            <option
-                                                key={
-                                                    item
-                                                }
-                                                value={
-                                                    item
-                                                }
-                                            >
-                                                {item}
-                                            </option>
-                                        )
-                                    )}
-                                </select>
-
-                                <ChevronDown size={14} />
-
-                            </div>
-
-                        </>
-                    )}
+                    </button>
 
                 </div>
 
@@ -786,73 +2294,468 @@ function ExecutiveOverview() {
 
                     <button
                         type="button"
-                        className={`filter-toggle ${
-                            showFilters
+                        className={[
+                            "more-filter-button",
+                            moreFiltersOpen
                                 ? "active"
-                                : ""
-                        }`}
+                                : "",
+                        ]
+                            .filter(Boolean)
+                            .join(" ")}
                         onClick={() =>
-                            setShowFilters(
-                                (value) =>
-                                    !value
+                            setMoreFiltersOpen(
+                                (current) =>
+                                    !current
                             )
                         }
+                        aria-expanded={
+                            moreFiltersOpen
+                        }
                     >
+
                         <Filter size={14} />
 
-                        {showFilters
-                            ? "Hide Filters"
-                            : "More Filters"}
+                        More Filters
+
+                        {activeFilterCount >
+                            0 && (
+                            <span className="filter-count">
+                                {
+                                    activeFilterCount
+                                }
+                            </span>
+                        )}
+
                     </button>
 
 
-                    {hasActiveFilters && (
-                        <button
-                            type="button"
-                            className="clear-filters"
-                            onClick={
-                                handleClearFilters
-                            }
-                        >
-                            <X size={13} />
-                            Clear
-                        </button>
-                    )}
+                    <button
+                        type="button"
+                        className="clear-filters"
+                        onClick={
+                            handleClearFilters
+                        }
+                        disabled={
+                            activeFilterCount ===
+                                0 &&
+                            !rangeStart &&
+                            !rangeEnd
+                        }
+                    >
+
+                        <X size={13} />
+
+                        Clear
+
+                    </button>
 
 
                     <button
                         type="button"
                         className="export-button"
-                        onClick={openReports}
+                        onClick={
+                            handleExport
+                        }
                     >
-                        <Download size={14} />
+
+                        <Download size={15} />
+
                         Export
+
                     </button>
 
                 </div>
+
+
+                {/* CALENDAR */}
+
+                {calendarOpen && (
+                    <div
+                        className="calendar-popover"
+                        role="dialog"
+                        aria-label="Date range selector"
+                    >
+
+                        <div className="calendar-quick-ranges">
+
+                            <div className="calendar-quick-title">
+                                DATE RANGE
+                            </div>
+
+                            {quickRanges.map(
+                                (range) => (
+                                    <button
+                                        key={
+                                            range
+                                        }
+                                        type="button"
+                                        className={
+                                            selectedRange ===
+                                            range
+                                                ? "active"
+                                                : ""
+                                        }
+                                        onClick={() =>
+                                            handleQuickRange(
+                                                range
+                                            )
+                                        }
+                                    >
+                                        {range}
+                                    </button>
+                                )
+                            )}
+
+                        </div>
+
+
+                        <div className="calendar-main">
+
+                            <div className="calendar-header">
+
+                                <div>
+
+                                    <small>
+                                        SELECT DATE
+                                    </small>
+
+                                    <strong>
+                                        {
+                                            monthNames[
+                                                calendarMonth
+                                            ]
+                                        }{" "}
+                                        {
+                                            calendarYear
+                                        }
+                                    </strong>
+
+                                </div>
+
+
+                                <div className="calendar-actions">
+
+                                    <button
+                                        type="button"
+                                        onClick={
+                                            goToToday
+                                        }
+                                    >
+                                        Today
+                                    </button>
+
+                                    <button
+                                        type="button"
+                                        onClick={() =>
+                                            moveCalendarMonth(
+                                                "previous"
+                                            )
+                                        }
+                                        aria-label="Previous month"
+                                    >
+                                        <ChevronLeft
+                                            size={16}
+                                        />
+                                    </button>
+
+                                    <button
+                                        type="button"
+                                        onClick={() =>
+                                            moveCalendarMonth(
+                                                "next"
+                                            )
+                                        }
+                                        aria-label="Next month"
+                                    >
+                                        <ChevronRight
+                                            size={16}
+                                        />
+                                    </button>
+
+                                </div>
+
+                            </div>
+
+
+                            <div className="calendar-selected-range">
+
+                                <CalendarDays
+                                    size={15}
+                                />
+
+                                <span>
+
+                                    {rangeStart
+                                        ? formatDate(
+                                              rangeStart
+                                          )
+                                        : "Start date"}
+
+                                    {" → "}
+
+                                    {rangeEnd
+                                        ? formatDate(
+                                              rangeEnd
+                                          )
+                                        : "End date"}
+
+                                </span>
+
+                            </div>
+
+
+                            <div className="calendar-weekdays">
+
+                                {[
+                                    "Sun",
+                                    "Mon",
+                                    "Tue",
+                                    "Wed",
+                                    "Thu",
+                                    "Fri",
+                                    "Sat",
+                                ].map(
+                                    (day) => (
+                                        <span
+                                            key={
+                                                day
+                                            }
+                                        >
+                                            {day}
+                                        </span>
+                                    )
+                                )}
+
+                            </div>
+
+
+                            <div className="calendar-grid">
+
+                                {calendarDays.map(
+                                    (
+                                        calendarDay,
+                                        index
+                                    ) => (
+                                        <button
+                                            type="button"
+                                            key={`${calendarDay.day}-${index}`}
+                                            className={[
+                                                calendarDay.muted
+                                                    ? "muted"
+                                                    : "",
+
+                                                isToday(
+                                                    calendarDay
+                                                )
+                                                    ? "today"
+                                                    : "",
+
+                                                isSelected(
+                                                    calendarDay
+                                                )
+                                                    ? "selected"
+                                                    : "",
+
+                                                isRangeStart(
+                                                    calendarDay
+                                                )
+                                                    ? "range-start"
+                                                    : "",
+
+                                                isRangeEnd(
+                                                    calendarDay
+                                                )
+                                                    ? "range-end"
+                                                    : "",
+
+                                                isRangeBetween(
+                                                    calendarDay
+                                                )
+                                                    ? "range-between"
+                                                    : "",
+                                            ]
+                                                .filter(
+                                                    Boolean
+                                                )
+                                                .join(" ")}
+                                            onClick={() =>
+                                                !calendarDay.muted &&
+                                                handleDateClick(
+                                                    calendarDay.day
+                                                )
+                                            }
+                                            disabled={
+                                                calendarDay.muted
+                                            }
+                                            aria-label={
+                                                calendarDay.muted
+                                                    ? "Unavailable date"
+                                                    : `${calendarDay.day} ${monthNames[calendarMonth]} ${calendarYear}`
+                                            }
+                                        >
+                                            {
+                                                calendarDay.day
+                                            }
+                                        </button>
+                                    )
+                                )}
+
+                            </div>
+
+
+                            <div className="calendar-footer">
+
+                                <span>
+                                    {selectedRange ===
+                                    "Custom Range"
+                                        ? customRangeLabel ||
+                                          "Choose a date range"
+                                        : `Active: ${selectedRange}`}
+                                </span>
+
+                                {rangeStart &&
+                                    rangeEnd && (
+                                        <button
+                                            type="button"
+                                            onClick={() => {
+                                                setRangeStart(
+                                                    null
+                                                );
+
+                                                setRangeEnd(
+                                                    null
+                                                );
+
+                                                setSelectedRange(
+                                                    "This Month"
+                                                );
+
+                                                setSelectedDate(
+                                                    today
+                                                );
+                                            }}
+                                        >
+                                            Reset range
+                                        </button>
+                                    )}
+
+                            </div>
+
+                        </div>
+
+                    </div>
+                )}
+
+
+                {/* MORE FILTERS */}
+
+                {moreFiltersOpen && (
+                    <div className="secondary-filters">
+
+                        <label>
+
+                            Department
+
+                            <select
+                                value={
+                                    department
+                                }
+                                onChange={(
+                                    event
+                                ) =>
+                                    setDepartment(
+                                        event
+                                            .target
+                                            .value
+                                    )
+                                }
+                            >
+
+                                {executiveOverviewData.filters.departments.map(
+                                    (
+                                        item
+                                    ) => (
+                                        <option
+                                            key={
+                                                item
+                                            }
+                                            value={
+                                                item
+                                            }
+                                        >
+                                            {item}
+                                        </option>
+                                    )
+                                )}
+
+                            </select>
+
+                        </label>
+
+
+                        <label>
+
+                            Project
+
+                            <select
+                                value={
+                                    project
+                                }
+                                onChange={(
+                                    event
+                                ) =>
+                                    setProject(
+                                        event
+                                            .target
+                                            .value
+                                    )
+                                }
+                            >
+
+                                {executiveOverviewData.filters.projects.map(
+                                    (
+                                        item
+                                    ) => (
+                                        <option
+                                            key={
+                                                item
+                                            }
+                                            value={
+                                                item
+                                            }
+                                        >
+                                            {item}
+                                        </option>
+                                    )
+                                )}
+
+                            </select>
+
+                        </label>
+
+                    </div>
+                )}
 
             </section>
 
 
             {/* =================================================
-                CONTEXT BAR
-            ================================================= */}
+                REPORT CONTEXT
+            ================================================== */}
 
             <div className="report-context">
 
                 <div className="context-left">
 
-                    <span className="context-icon">
-                        <Clock3 size={14} />
-                    </span>
+                    <Clock3 size={14} />
 
                     <span>
                         Reporting period:
-
-                        <strong>
-                            {selectedPeriod.label}
-                        </strong>
                     </span>
+
+                    <strong>
+                        {reportingPeriodLabel}
+                    </strong>
 
                 </div>
 
@@ -860,56 +2763,28 @@ function ExecutiveOverview() {
                 <div className="context-right">
 
                     <span>
-                        Currency
-
+                        Currency{" "}
                         <strong>
-                            {currency}
+                            {
+                                executiveOverviewData.currency ||
+                                "PKR"
+                            }
                         </strong>
                     </span>
-
-
-                    <span className="context-separator" />
-
 
                     <span>
-                        View
-
+                        Department{" "}
                         <strong>
-                            Executive
+                            {department}
                         </strong>
                     </span>
 
-
-                    {department !==
-                        "All Departments" && (
-                        <>
-                            <span className="context-separator" />
-
-                            <span>
-                                Department
-
-                                <strong>
-                                    {department}
-                                </strong>
-                            </span>
-                        </>
-                    )}
-
-
-                    {project !==
-                        "All Projects" && (
-                        <>
-                            <span className="context-separator" />
-
-                            <span>
-                                Project
-
-                                <strong>
-                                    {project}
-                                </strong>
-                            </span>
-                        </>
-                    )}
+                    <span>
+                        Project{" "}
+                        <strong>
+                            {project}
+                        </strong>
+                    </span>
 
                 </div>
 
@@ -917,152 +2792,186 @@ function ExecutiveOverview() {
 
 
             {/* =================================================
-                KPI GRID
-            ================================================= */}
+                KPI
+            ================================================== */}
 
             <section className="kpi-grid">
 
-                <KpiCard
-                    icon={TrendingUp}
-                    label="Total Revenue"
-                    value={`${currency} ${formatMoney(
-                        selectedPeriod.revenue
-                    )}`}
-                    subtitle="Recognized income"
-                    trend={12.8}
-                    trendLabel="vs previous period"
-                    accent="revenue"
-                    footer="Strong growth"
-                />
+                {kpis.map(
+                    (kpi) => {
+                        const Icon =
+                            kpi.icon;
+
+                        return (
+                            <article
+                                className={`executive-kpi-card ${kpi.tone}`}
+                                key={
+                                    kpi.label
+                                }
+                            >
+
+                                <div className="kpi-card-top">
+
+                                    <div className="kpi-icon">
+
+                                        <Icon
+                                            size={18}
+                                        />
+
+                                    </div>
 
 
-                <KpiCard
-                    icon={TrendingDown}
-                    label="Total Expenses"
-                    value={`${currency} ${formatMoney(
-                        selectedPeriod.expenses
-                    )}`}
-                    subtitle="Recorded expenses"
-                    trend={-4.7}
-                    trendLabel="vs previous period"
-                    accent="expenses"
-                    footer="Controlled"
-                />
+                                    {kpi.demo && (
+                                        <span className="demo-badge">
+                                            DEMO
+                                        </span>
+                                    )}
 
 
-                <KpiCard
-                    icon={CircleDollarSign}
-                    label="Net Profit"
-                    value={`${currency} ${formatMoney(
-                        selectedPeriod.netProfit
-                    )}`}
-                    subtitle="Revenue − Expenses"
-                    trend={18.4}
-                    trendLabel="vs previous period"
-                    accent="profit"
-                    footer="Above target"
-                />
+                                    <button
+                                        type="button"
+                                        className="kpi-menu"
+                                        aria-label={`${kpi.label} options`}
+                                    >
+                                        <MoreHorizontal
+                                            size={17}
+                                        />
+                                    </button>
+
+                                </div>
 
 
-                <KpiCard
-                    icon={BarChart3}
-                    label="Profit Margin"
-                    value={`${Number(
-                        selectedPeriod.profitMargin ||
-                            0
-                    ).toFixed(1)}%`}
-                    subtitle="Net profit / revenue"
-                    trend={3.2}
-                    trendLabel="margin improvement"
-                    accent="margin"
-                    footer="Healthy"
-                />
+                                <div className="kpi-label">
+                                    {
+                                        kpi.label
+                                    }
+                                </div>
 
 
-                <article className="executive-kpi-card runway">
+                                <div className="kpi-value">
 
-                    <div className="kpi-card-top">
+                                    {kpi.value}
 
-                        <div className="kpi-icon">
-                            <WalletCards
-                                size={19}
-                                strokeWidth={1.8}
-                            />
-                        </div>
+                                    {kpi.suffix && (
+                                        <small>
+                                            {
+                                                kpi.suffix
+                                            }
+                                        </small>
+                                    )}
 
-                        <span className="demo-badge">
-                            DEMO
-                        </span>
-
-                    </div>
+                                </div>
 
 
-                    <div className="kpi-label">
-                        Current Cash Runway
-                    </div>
+                                <div className="kpi-subtitle">
+                                    {
+                                        kpi.subtitle
+                                    }
+                                </div>
 
 
-                    <div className="kpi-value">
+                                {kpi.change ? (
+                                    <div className="kpi-bottom">
 
-                        {
-                            selectedPeriod.cashRunway
-                        }
+                                        <span
+                                            className={
+                                                kpi.direction ===
+                                                "up"
+                                                    ? "positive"
+                                                    : "negative"
+                                            }
+                                        >
 
-                        <small>
-                            months
-                        </small>
+                                            {kpi.direction ===
+                                            "up" ? (
+                                                <ArrowUpRight
+                                                    size={
+                                                        13
+                                                    }
+                                                />
+                                            ) : (
+                                                <ArrowDownRight
+                                                    size={
+                                                        13
+                                                    }
+                                                />
+                                            )}
 
-                    </div>
+                                            {
+                                                kpi.change
+                                            }
+
+                                        </span>
+
+                                        <span>
+                                            vs previous
+                                            period
+                                        </span>
+
+                                        <strong>
+                                            {
+                                                kpi.status
+                                            }
+                                        </strong>
+
+                                    </div>
+                                ) : (
+                                    <>
+
+                                        <div className="runway-progress">
+
+                                            <span
+                                                style={{
+                                                    width: `${Math.min(
+                                                        Number(
+                                                            periodData.cashRunway
+                                                        ) *
+                                                            10,
+                                                        100
+                                                    )}%`,
+                                                }}
+                                            />
+
+                                        </div>
 
 
-                    <div className="kpi-subtitle">
-                        Available cash / average monthly burn
-                    </div>
+                                        <div className="runway-footer">
 
+                                            <span>
 
-                    <div className="runway-progress">
+                                                <ShieldCheck
+                                                    size={12}
+                                                />
 
-                        <span
-                            style={{
-                                width: `${Math.min(
-                                    Number(
-                                        selectedPeriod.cashRunway ||
-                                            0
-                                    ) * 8,
-                                    100
-                                )}%`,
-                            }}
-                        />
+                                                Source configured
+                                                in backend
 
-                    </div>
+                                            </span>
 
+                                            <strong>
+                                                {
+                                                    kpi.status
+                                                }
+                                            </strong>
 
-                    <div className="runway-footer">
+                                        </div>
 
-                        <span>
-                            <ShieldCheck size={12} />
+                                    </>
+                                )}
 
-                            Source configured in backend
-                        </span>
-
-                        <strong>
-                            Healthy
-                        </strong>
-
-                    </div>
-
-                </article>
+                            </article>
+                        );
+                    }
+                )}
 
             </section>
 
 
             {/* =================================================
                 ANALYTICS
-            ================================================= */}
+            ================================================== */}
 
             <section className="analytics-layout">
-
-                {/* CHART */}
 
                 <article className="dashboard-card chart-card">
 
@@ -1079,9 +2988,9 @@ function ExecutiveOverview() {
                             </h2>
 
                             <p>
-                                Monthly financial movement
-                                across the selected reporting
-                                window.
+                                Financial movement
+                                across the selected
+                                reporting window.
                             </p>
 
                         </div>
@@ -1090,12 +2999,12 @@ function ExecutiveOverview() {
                         <div className="chart-legend">
 
                             <span>
-                                <i className="legend-income" />
+                                <i className="legend-dot income" />
                                 Income
                             </span>
 
                             <span>
-                                <i className="legend-expense" />
+                                <i className="legend-dot expenses" />
                                 Expenses
                             </span>
 
@@ -1107,44 +3016,47 @@ function ExecutiveOverview() {
                     <div className="chart-summary">
 
                         <div>
-                            <small>
+
+                            <span>
                                 PERIOD INCOME
-                            </small>
+                            </span>
 
                             <strong>
-                                {formatCompactMoney(
-                                    chartSummary.income,
-                                    currency
+                                {formatCompactCurrency(
+                                    periodData.revenue
                                 )}
                             </strong>
+
                         </div>
 
 
                         <div>
-                            <small>
+
+                            <span>
                                 PERIOD EXPENSES
-                            </small>
+                            </span>
 
                             <strong>
-                                {formatCompactMoney(
-                                    chartSummary.expenses,
-                                    currency
+                                {formatCompactCurrency(
+                                    periodData.expenses
                                 )}
                             </strong>
+
                         </div>
 
 
-                        <div>
-                            <small>
-                                NET MOVEMENT
-                            </small>
+                        <div className="highlight">
 
-                            <strong className="summary-profit">
-                                {formatCompactMoney(
-                                    chartSummary.net,
-                                    currency
+                            <span>
+                                NET MOVEMENT
+                            </span>
+
+                            <strong>
+                                {formatCompactCurrency(
+                                    periodData.netProfit
                                 )}
                             </strong>
+
                         </div>
 
                     </div>
@@ -1154,164 +3066,91 @@ function ExecutiveOverview() {
 
                         <ResponsiveContainer
                             width="100%"
-                            height="100%"
+                            height={290}
                         >
 
-                            <AreaChart
-                                data={chartData}
+                            <LineChart
+                                data={
+                                    chartData
+                                }
                                 margin={{
-                                    top: 8,
+                                    top: 15,
                                     right: 8,
                                     left: 0,
                                     bottom: 0,
                                 }}
                             >
 
-                                <defs>
-
-                                    <linearGradient
-                                        id="incomeGradient"
-                                        x1="0"
-                                        y1="0"
-                                        x2="0"
-                                        y2="1"
-                                    >
-                                        <stop
-                                            offset="0%"
-                                            stopColor="#39d6c3"
-                                            stopOpacity={0.16}
-                                        />
-
-                                        <stop
-                                            offset="100%"
-                                            stopColor="#39d6c3"
-                                            stopOpacity={0}
-                                        />
-                                    </linearGradient>
-
-
-                                    <linearGradient
-                                        id="expenseGradient"
-                                        x1="0"
-                                        y1="0"
-                                        x2="0"
-                                        y2="1"
-                                    >
-                                        <stop
-                                            offset="0%"
-                                            stopColor="#8291e8"
-                                            stopOpacity={0.12}
-                                        />
-
-                                        <stop
-                                            offset="100%"
-                                            stopColor="#8291e8"
-                                            stopOpacity={0}
-                                        />
-                                    </linearGradient>
-
-                                </defs>
-
-
                                 <CartesianGrid
                                     vertical={false}
-                                    stroke="var(--chart-grid)"
                                     strokeDasharray="4 6"
+                                    stroke="rgba(148,163,184,0.10)"
                                 />
-
 
                                 <XAxis
                                     dataKey="month"
                                     axisLine={false}
                                     tickLine={false}
                                     tick={{
-                                        fill: "var(--muted)",
+                                        fill: "var(--text-muted)",
                                         fontSize: 11,
                                     }}
-                                    dy={8}
                                 />
-
 
                                 <YAxis
                                     axisLine={false}
                                     tickLine={false}
                                     tick={{
-                                        fill: "var(--muted)",
+                                        fill: "var(--text-muted)",
                                         fontSize: 10,
                                     }}
-                                    tickFormatter={(value) =>
+                                    tickFormatter={(
+                                        value
+                                    ) =>
                                         `${Math.round(
-                                            Number(value) /
+                                            value /
                                                 1000000
                                         )}M`
                                     }
                                 />
 
-
                                 <Tooltip
                                     content={
-                                        <CustomChartTooltip />
+                                        <ExecutiveChartTooltip />
                                     }
-                                    cursor={{
-                                        stroke:
-                                            "var(--chart-cursor)",
-                                        strokeWidth: 1,
-                                        strokeDasharray:
-                                            "4 4",
-                                    }}
                                 />
-
-
-                                <Area
-                                    type="monotone"
-                                    dataKey="income"
-                                    name="Income"
-                                    stroke="#39d6c3"
-                                    strokeWidth={2.5}
-                                    fill="url(#incomeGradient)"
-                                    activeDot={{
-                                        r: 5,
-                                        stroke:
-                                            "#dffff8",
-                                        strokeWidth: 2,
-                                        fill:
-                                            "#39d6c3",
-                                    }}
-                                    isAnimationActive={false}
-                                />
-
-
-                                <Area
-                                    type="monotone"
-                                    dataKey="expenses"
-                                    name="Expenses"
-                                    stroke="#8291e8"
-                                    strokeWidth={2.2}
-                                    fill="url(#expenseGradient)"
-                                    activeDot={{
-                                        r: 5,
-                                        stroke:
-                                            "#eeeeff",
-                                        strokeWidth: 2,
-                                        fill:
-                                            "#8291e8",
-                                    }}
-                                    isAnimationActive={false}
-                                />
-
 
                                 <Line
                                     type="monotone"
-                                    dataKey="net"
-                                    name="Net Profit"
-                                    stroke="var(--chart-net)"
-                                    strokeWidth={1}
+                                    dataKey="income"
+                                    name="Income"
+                                    stroke="#35d7e8"
+                                    strokeWidth={3}
+                                    fill="none"
+                                    connectNulls
                                     dot={false}
-                                    strokeDasharray="5 5"
+                                    activeDot={{
+                                        r: 5,
+                                    }}
                                     isAnimationActive={false}
                                 />
 
-                            </AreaChart>
+                                <Line
+                                    type="monotone"
+                                    dataKey="expenses"
+                                    name="Expenses"
+                                    stroke="#8794f8"
+                                    strokeWidth={3}
+                                    fill="none"
+                                    connectNulls
+                                    dot={false}
+                                    activeDot={{
+                                        r: 5,
+                                    }}
+                                    isAnimationActive={false}
+                                />
+
+                            </LineChart>
 
                         </ResponsiveContainer>
 
@@ -1320,28 +3159,19 @@ function ExecutiveOverview() {
 
                     <div className="chart-footer">
 
-                        <div className="chart-footer-insight">
+                        <span>
+                            <Activity size={13} />
 
-                            <Sparkles size={14} />
+                            Trend based on selected
+                            reporting period
+                        </span>
 
-                            <span>
-                                Revenue is currently running
-                                above expense growth, supporting
-                                a positive operating margin.
-                            </span>
-
-                        </div>
-
-
-                        <button
-                            type="button"
-                            className="text-action"
-                            onClick={openReports}
-                        >
-                            View full analysis
-
-                            <ArrowUpRight size={14} />
-                        </button>
+                        <strong>
+                            {periodData.netProfit >=
+                            0
+                                ? "Net movement positive"
+                                : "Net movement negative"}
+                        </strong>
 
                     </div>
 
@@ -1350,121 +3180,100 @@ function ExecutiveOverview() {
 
                 {/* EXECUTIVE SIGNAL */}
 
-                <article className="dashboard-card insight-card">
+                <article className="dashboard-card signal-card">
 
-                    <div className="section-kicker">
-                        EXECUTIVE SIGNAL
+                    <div className="analytics-card-header compact">
+
+                        <div>
+
+                            <div className="section-kicker">
+                                EXECUTIVE SIGNAL
+                            </div>
+
+                            <h2>
+                                Financial position
+                            </h2>
+
+                        </div>
+
+                        <Sparkles size={18} />
+
                     </div>
 
 
-                    <div className="insight-icon">
-                        <Sparkles size={21} />
+                    <div className="signal-icon">
+                        <Sparkles size={22} />
                     </div>
 
 
-                    <h2>
-                        Financial position is
+                    <h3>
+
+                        Financial position is{" "}
+
                         <span>
-                            positive.
+                            {periodData.netProfit >=
+                            0
+                                ? "positive."
+                                : "under pressure."}
                         </span>
-                    </h2>
+
+                    </h3>
 
 
                     <p>
-                        {primaryInsight?.description ||
-                            "Financial performance is currently being monitored across revenue, expenses, profitability and project utilization."}
+                        Revenue continues to remain
+                        ahead of expenses for the
+                        selected reporting window.
                     </p>
 
 
-                    <div className="signal-list">
+                    <div className="signal-metric">
 
-                        <div className="signal-item positive-signal">
+                        <div>
 
-                            <div className="signal-icon">
-                                <TrendingUp size={14} />
-                            </div>
+                            <span>
+                                PROFITABILITY
+                            </span>
 
-                            <div>
-                                <strong>
-                                    Profitability
-                                </strong>
-
-                                <span>
-                                    Margin improving
-                                </span>
-                            </div>
-
-                            <b>
-                                +3.2%
-                            </b>
-
-                        </div>
-
-
-                        <div className="signal-item warning-signal">
-
-                            <div className="signal-icon">
-                                <AlertTriangle size={14} />
-                            </div>
-
-                            <div>
-                                <strong>
-                                    Project Risk
-                                </strong>
-
-                                <span>
-                                    {projectAlerts.length}{" "}
-                                    {projectAlerts.length ===
+                            <strong>
+                                {periodData.profitMargin.toFixed(
                                     1
-                                        ? "project needs"
-                                        : "projects need"}{" "}
-                                    attention
-                                </span>
-                            </div>
-
-                            <b>
-                                {projectAlerts.length}
-                            </b>
+                                )}
+                                %
+                            </strong>
 
                         </div>
 
 
-                        <div className="signal-item neutral-signal">
+                        <div className="signal-bar">
 
-                            <div className="signal-icon">
-                                <Landmark size={14} />
-                            </div>
-
-                            <div>
-                                <strong>
-                                    Tax Position
-                                </strong>
-
-                                <span>
-                                    Estimated reserve tracked
-                                </span>
-                            </div>
-
-                            <b>
-                                {
-                                    taxSnapshot.effectiveRate
-                                }%
-                            </b>
+                            <span
+                                style={{
+                                    width: `${Math.min(
+                                        Math.max(
+                                            periodData.profitMargin,
+                                            0
+                                        ),
+                                        100
+                                    )}%`,
+                                }}
+                            />
 
                         </div>
 
                     </div>
 
 
-                    <button
-                        type="button"
-                        className="insight-button"
-                        onClick={openReports}
+                    <Link
+                        to="/reports"
+                        className="signal-action"
                     >
-                        Open executive insights
 
-                        <ArrowUpRight size={15} />
-                    </button>
+                        <FileText size={15} />
+
+                        View Executive Report
+
+                    </Link>
 
                 </article>
 
@@ -1472,12 +3281,113 @@ function ExecutiveOverview() {
 
 
             {/* =================================================
-                LOWER CARDS
-            ================================================= */}
+                EXECUTIVE INSIGHTS
+            ================================================== */}
+
+            <section className="dashboard-card executive-insights-card">
+
+                <div className="analytics-card-header compact">
+
+                    <div>
+
+                        <div className="section-kicker">
+                            EXECUTIVE INTELLIGENCE
+                        </div>
+
+                        <h2>
+                            Key Financial Insights
+                        </h2>
+
+                    </div>
+
+
+                    <div className="insight-icon small">
+
+                        <Sparkles size={17} />
+
+                    </div>
+
+                </div>
+
+
+                <div className="executive-insights-grid">
+
+                    {executiveOverviewData.insights.map(
+                        (insight) => {
+                            const type =
+                                String(
+                                    insight.type ||
+                                        "neutral"
+                                ).toLowerCase();
+
+                            return (
+                                <div
+                                    className={`executive-insight-item ${type}`}
+                                    key={
+                                        insight.id
+                                    }
+                                >
+
+                                    <div className="executive-insight-icon">
+
+                                        {type ===
+                                        "warning" ? (
+                                            <AlertTriangle
+                                                size={
+                                                    15
+                                                }
+                                            />
+                                        ) : type ===
+                                          "tax" ? (
+                                            <Landmark
+                                                size={
+                                                    15
+                                                }
+                                            />
+                                        ) : (
+                                            <TrendingUp
+                                                size={
+                                                    15
+                                                }
+                                            />
+                                        )}
+
+                                    </div>
+
+
+                                    <div>
+
+                                        <strong>
+                                            {
+                                                insight.title
+                                            }
+                                        </strong>
+
+                                        <span>
+                                            {
+                                                insight.description
+                                            }
+                                        </span>
+
+                                    </div>
+
+                                </div>
+                            );
+                        }
+                    )}
+
+                </div>
+
+            </section>
+
+
+            {/* =================================================
+                LOWER DASHBOARD
+            ================================================== */}
 
             <section className="lower-dashboard-grid">
 
-                {/* PROJECTS */}
+                {/* PROJECT ALERTS */}
 
                 <article className="dashboard-card project-alert-card">
 
@@ -1490,189 +3400,98 @@ function ExecutiveOverview() {
                             </div>
 
                             <h2>
-                                Budget Watch
+                                Budget Alerts
                             </h2>
 
                         </div>
 
-
-                        <span className="alert-count">
-                            {projectAlerts.length} alerts
-                        </span>
+                        <Target size={18} />
 
                     </div>
 
 
                     <div className="project-alert-list">
 
-                        {filteredProjects.length ===
-                        0 ? (
-                            <div className="empty-state">
+                        {executiveOverviewData.budgetAlerts.map(
+                            (alert) => (
+                                <div
+                                    className={`project-alert-row ${alert.level}`}
+                                    key={
+                                        alert.id
+                                    }
+                                >
 
-                                <Target size={19} />
+                                    <div className="project-status-icon">
 
-                                <strong>
-                                    No project data available
-                                </strong>
+                                        <Target
+                                            size={16}
+                                        />
 
-                                <span>
-                                    Project budget information
-                                    will appear here.
-                                </span>
+                                    </div>
 
-                            </div>
-                        ) : (
-                            filteredProjects.map(
-                                (item) => {
 
-                                    const level =
-                                        String(
-                                            item.level ||
-                                                "healthy"
-                                        ).toLowerCase();
+                                    <div className="project-info">
 
-                                    const statusClass =
-                                        level ===
-                                        "critical"
-                                            ? "critical"
-                                            : level ===
-                                              "warning"
-                                            ? "warning"
-                                            : "healthy";
-
-                                    const statusLabel =
-                                        level ===
-                                        "critical"
-                                            ? "Critical"
-                                            : level ===
-                                              "warning"
-                                            ? "Warning"
-                                            : "Healthy";
-
-                                    return (
-                                        <div
-                                            className={`project-alert-row ${statusClass}`}
-                                            key={
-                                                item.id
+                                        <strong>
+                                            {
+                                                alert.project
                                             }
-                                        >
+                                        </strong>
 
-                                            <div className="project-status-icon">
-
-                                                {level ===
-                                                    "critical" ||
-                                                level ===
-                                                    "warning" ? (
-                                                    <AlertTriangle
-                                                        size={
-                                                            15
-                                                        }
-                                                    />
-                                                ) : (
-                                                    <ShieldCheck
-                                                        size={
-                                                            15
-                                                        }
-                                                    />
-                                                )}
-
-                                            </div>
+                                        <span>
+                                            {
+                                                alert.message
+                                            }
+                                        </span>
 
 
-                                            <div className="project-info">
+                                        <div className="project-budget-bar">
 
-                                                <div className="project-name-row">
-
-                                                    <strong>
-                                                        {
-                                                            item.project
-                                                        }
-                                                    </strong>
-
-                                                    <span className="project-id">
-                                                        #
-                                                        {
-                                                            item.id
-                                                        }
-                                                    </span>
-
-                                                </div>
-
-
-                                                <div className="project-budget-bar">
-
-                                                    <span
-                                                        style={{
-                                                            width: `${Math.min(
-                                                                Number(
-                                                                    item.utilization ||
-                                                                        0
-                                                                ),
-                                                                100
-                                                            )}%`,
-                                                        }}
-                                                    />
-
-                                                </div>
-
-
-                                                <div className="project-meta">
-
-                                                    <span>
-                                                        {formatCompactMoney(
-                                                            item.spent,
-                                                            currency
-                                                        )}{" "}
-                                                        spent
-                                                    </span>
-
-                                                    <span>
-                                                        Budget{" "}
-                                                        {formatCompactMoney(
-                                                            item.budget,
-                                                            currency
-                                                        )}
-                                                    </span>
-
-                                                </div>
-
-                                            </div>
-
-
-                                            <div className="project-utilization">
-
-                                                <strong>
-                                                    {
-                                                        item.utilization
-                                                    }%
-                                                </strong>
-
-                                                <span>
-                                                    {
-                                                        statusLabel
-                                                    }
-                                                </span>
-
-                                            </div>
+                                            <span
+                                                style={{
+                                                    width: `${Math.min(
+                                                        alert.utilization,
+                                                        100
+                                                    )}%`,
+                                                }}
+                                            />
 
                                         </div>
-                                    );
-                                }
+
+
+                                        <div className="project-meta">
+
+                                            <span>
+                                                Spent{" "}
+                                                {formatCompactCurrency(
+                                                    alert.spent
+                                                )}
+                                            </span>
+
+                                            <span>
+                                                Budget{" "}
+                                                {formatCompactCurrency(
+                                                    alert.budget
+                                                )}
+                                            </span>
+
+                                        </div>
+
+                                    </div>
+
+
+                                    <strong className="project-utilization">
+                                        {
+                                            alert.utilization
+                                        }
+                                        %
+                                    </strong>
+
+                                </div>
                             )
                         )}
 
                     </div>
-
-
-                    <button
-                        type="button"
-                        className="full-width-action"
-                        onClick={openProjects}
-                    >
-                        Open project portfolio
-
-                        <ArrowUpRight size={14} />
-                    </button>
 
                 </article>
 
@@ -1686,19 +3505,16 @@ function ExecutiveOverview() {
                         <div>
 
                             <div className="section-kicker">
-                                TAX CENTRE
+                                TAX INTELLIGENCE
                             </div>
 
                             <h2>
-                                Tax Position
+                                Tax Snapshot
                             </h2>
 
                         </div>
 
-
-                        <div className="tax-shield">
-                            <ShieldCheck size={16} />
-                        </div>
+                        <Landmark size={18} />
 
                     </div>
 
@@ -1706,23 +3522,16 @@ function ExecutiveOverview() {
                     <div className="tax-estimate">
 
                         <span>
-                            Estimated Profit Tax
+                            ESTIMATED TAX RESERVE
                         </span>
 
                         <strong>
-                            {currency}{" "}
-                            {formatMoney(
-                                taxSnapshot.estimatedTaxReserve
+                            {formatCurrency(
+                                executiveOverviewData
+                                    .taxSnapshot
+                                    .estimatedTaxReserve
                             )}
                         </strong>
-
-                        <small>
-                            Based on configured{" "}
-                            {
-                                taxSnapshot.effectiveRate
-                            }%
-                            estimate rate
-                        </small>
 
                     </div>
 
@@ -1730,44 +3539,52 @@ function ExecutiveOverview() {
                     <div className="tax-metrics">
 
                         <div>
+
                             <span>
                                 Collected
                             </span>
 
                             <strong>
-                                {currency}{" "}
-                                {formatMoney(
-                                    taxSnapshot.taxCollected
+                                {formatCompactCurrency(
+                                    executiveOverviewData
+                                        .taxSnapshot
+                                        .taxCollected
                                 )}
                             </strong>
+
                         </div>
 
 
                         <div>
+
                             <span>
                                 Paid
                             </span>
 
                             <strong>
-                                {currency}{" "}
-                                {formatMoney(
-                                    taxSnapshot.taxPaid
+                                {formatCompactCurrency(
+                                    executiveOverviewData
+                                        .taxSnapshot
+                                        .taxPaid
                                 )}
                             </strong>
+
                         </div>
 
 
-                        <div className="tax-position">
+                        <div>
 
                             <span>
-                                Net Position
+                                Effective Rate
                             </span>
 
                             <strong>
-                                {currency}{" "}
-                                {formatMoney(
-                                    taxNetPosition
-                                )}
+                                {
+                                    executiveOverviewData
+                                        .taxSnapshot
+                                        .effectiveRate
+                                }
+                                %
                             </strong>
 
                         </div>
@@ -1777,31 +3594,22 @@ function ExecutiveOverview() {
 
                     <div className="tax-note">
 
-                        <FileText size={13} />
+                        <ShieldCheck size={14} />
 
                         <span>
-                            {taxInsight?.description ||
-                                taxSnapshot.basis ||
-                                "Tax figures are management estimates until jurisdiction-specific rules are approved."}
+                            {
+                                executiveOverviewData
+                                    .taxSnapshot
+                                    .basis
+                            }
                         </span>
 
                     </div>
 
-
-                    <button
-                        type="button"
-                        className="full-width-action"
-                        onClick={openTaxCentre}
-                    >
-                        Open Tax Centre
-
-                        <ArrowUpRight size={14} />
-                    </button>
-
                 </article>
 
 
-                {/* ACTIVITY */}
+                {/* RECENT ACTIVITY */}
 
                 <article className="dashboard-card activity-card">
 
@@ -1810,133 +3618,111 @@ function ExecutiveOverview() {
                         <div>
 
                             <div className="section-kicker">
-                                FINANCIAL ACTIVITY
+                                RECENT ACTIVITY
                             </div>
 
                             <h2>
-                                Recent Transactions
+                                Financial Activity
                             </h2>
 
                         </div>
 
-
-                        <button
-                            type="button"
-                            className="small-icon-button"
-                            aria-label="Search transactions"
-                            title="Search transactions"
-                            onClick={
-                                openTransactions
-                            }
-                        >
-                            <Search size={15} />
-                        </button>
+                        <Activity size={18} />
 
                     </div>
 
 
                     <div className="activity-list">
 
-                        {recentActivity.length ===
+                        {filteredActivity.length >
                         0 ? (
-                            <div className="empty-state">
-
-                                <Activity size={19} />
-
-                                <strong>
-                                    No recent activity
-                                </strong>
-
-                                <span>
-                                    Financial transactions
-                                    will appear here.
-                                </span>
-
-                            </div>
-                        ) : (
-                            recentActivity.map(
+                            filteredActivity.map(
                                 (item) => (
-
                                     <div
                                         className="activity-row"
-                                        key={item.id}
+                                        key={
+                                            item.id
+                                        }
                                     >
 
                                         <div
                                             className={`activity-icon ${item.type}`}
                                         >
+
                                             {item.type ===
                                             "income" ? (
                                                 <ArrowUpRight
                                                     size={
-                                                        14
+                                                        15
                                                     }
                                                 />
                                             ) : (
                                                 <ArrowDownRight
                                                     size={
-                                                        14
+                                                        15
                                                     }
                                                 />
                                             )}
+
                                         </div>
 
 
                                         <div className="activity-info">
 
                                             <strong>
-                                                {item.title}
+                                                {
+                                                    item.title
+                                                }
                                             </strong>
 
                                             <span>
                                                 {
                                                     item.reference
-                                                }
-                                            </span>
-
-                                            <small>
+                                                }{" "}
+                                                ·{" "}
                                                 {
                                                     item.date
                                                 }
-                                            </small>
+                                            </span>
 
                                         </div>
 
 
-                                        <div
-                                            className={`activity-amount ${item.type}`}
-                                        >
+                                        <strong className="activity-amount">
+
                                             {item.type ===
                                             "income"
                                                 ? "+"
-                                                : "-"}
+                                                : "−"}
 
-                                            {currency}{" "}
-                                            {formatMoney(
+                                            {formatCompactCurrency(
                                                 item.amount
                                             )}
-                                        </div>
+
+                                        </strong>
 
                                     </div>
-
                                 )
                             )
+                        ) : (
+                            <div className="activity-empty">
+
+                                <Search
+                                    size={18}
+                                />
+
+                                <strong>
+                                    No matching activity
+                                </strong>
+
+                                <span>
+                                    Try another search term.
+                                </span>
+
+                            </div>
                         )}
 
                     </div>
-
-
-                    <button
-                        type="button"
-                        className="full-width-action"
-                        onClick={
-                            openTransactions
-                        }
-                    >
-                        View all transactions
-
-                        <ArrowUpRight size={14} />
-                    </button>
 
                 </article>
 
@@ -1944,138 +3730,46 @@ function ExecutiveOverview() {
 
 
             {/* =================================================
-                EXECUTIVE INSIGHTS
-            ================================================= */}
+                STATUS
+            ================================================== */}
 
-            {insights.length > 0 && (
-                <section className="dashboard-card executive-insights-card">
-
-                    <div className="analytics-card-header compact">
-
-                        <div>
-
-                            <div className="section-kicker">
-                                EXECUTIVE INTELLIGENCE
-                            </div>
-
-                            <h2>
-                                Key Financial Insights
-                            </h2>
-
-                        </div>
-
-
-                        <div className="insight-icon small">
-                            <Sparkles size={17} />
-                        </div>
-
-                    </div>
-
-
-                    <div className="executive-insights-grid">
-
-                        {insights.map(
-                            (insight) => {
-
-                                const type =
-                                    String(
-                                        insight.type ||
-                                            "neutral"
-                                    ).toLowerCase();
-
-                                return (
-                                    <div
-                                        className={`executive-insight-item ${type}`}
-                                        key={
-                                            insight.id
-                                        }
-                                    >
-
-                                        <div className="executive-insight-icon">
-
-                                            {type ===
-                                            "warning" ? (
-                                                <AlertTriangle
-                                                    size={
-                                                        15
-                                                    }
-                                                />
-                                            ) : type ===
-                                              "tax" ? (
-                                                <Landmark
-                                                    size={
-                                                        15
-                                                    }
-                                                />
-                                            ) : (
-                                                <TrendingUp
-                                                    size={
-                                                        15
-                                                    }
-                                                />
-                                            )}
-
-                                        </div>
-
-
-                                        <div>
-
-                                            <strong>
-                                                {
-                                                    insight.title
-                                                }
-                                            </strong>
-
-                                            <span>
-                                                {
-                                                    insight.description
-                                                }
-                                            </span>
-
-                                        </div>
-
-                                    </div>
-                                );
-                            }
-                        )}
-
-                    </div>
-
-                </section>
-            )}
-
-
-            {/* =================================================
-                FOOTER STATUS
-            ================================================= */}
-
-            <section className="dashboard-status-bar">
+            <footer className="dashboard-status-bar">
 
                 <div>
-                    <span className="status-live-dot" />
 
-                    Executive dashboard operational
+                    <span className="status-dot" />
+
+                    <strong>
+                        System Operational
+                    </strong>
+
+                    <span>
+                        All financial services
+                        available
+                    </span>
+
                 </div>
 
 
                 <div>
-                    <Activity size={13} />
 
-                    Live UI preview • Backend integration pending
+                    <span>
+                        Last updated:
+                    </span>
+
+                    <strong>
+                        {
+                            executiveOverviewData
+                                .lastUpdated
+                        }
+                    </strong>
+
                 </div>
 
+            </footer>
 
-                <div>
-                    <ShieldCheck size={13} />
-
-                    Role-aware interface
-                </div>
-
-            </section>
-
-        </main>
+        </div>
     );
 }
-
 
 export default ExecutiveOverview;

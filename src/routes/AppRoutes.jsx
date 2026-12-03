@@ -1,205 +1,258 @@
 import { Navigate, Route, Routes } from "react-router-dom";
 
 import AppLayout from "../layouts/AppLayout";
+
 import SignIn from "../pages/auth/SignIn";
 import ExecutiveOverview from "../pages/overview/ExecutiveOverview";
-import PlaceholderPage from "../pages/common/PlaceholderPage";
+import Transactions from "../pages/transactions/Transactions";
+import Projects from "../pages/projects/Projects";
+import Categories from "../pages/categories/Categories";
+import TaxCentre from "../pages/tax-centre/TaxCentre";
+import Reports from "../pages/reports/Reports";
+import DataImport from "../pages/data-import/DataImport";
+import UserManagement from "../pages/users/UserManagement";
+import AuditLog from "../pages/audit-log/AuditLog";
+import Settings from "../pages/settings/Settings";
+import Profile from "../pages/profile/Profile";
+
+
+/* ============================================================
+   PROTECTED ROUTE
+============================================================ */
+
+function ProtectedRoute({ children }) {
+    const isAuthenticated =
+        localStorage.getItem("tcci-authenticated") === "true";
+
+    if (!isAuthenticated) {
+        return (
+            <Navigate
+                to="/login"
+                replace
+            />
+        );
+    }
+
+    return children;
+}
+
+
+/* ============================================================
+   PUBLIC LOGIN ROUTE
+============================================================ */
+
+function PublicRoute({ children }) {
+    const isAuthenticated =
+        localStorage.getItem("tcci-authenticated") === "true";
+
+    if (isAuthenticated) {
+        return (
+            <Navigate
+                to="/overview"
+                replace
+            />
+        );
+    }
+
+    return children;
+}
+
+
+/* ============================================================
+   APPLICATION ROUTES
+============================================================ */
 
 function AppRoutes() {
     return (
         <Routes>
 
-            {/* =========================
+            {/* ==================================================
                 AUTHENTICATION
-            ========================== */}
+            ================================================== */}
 
             <Route
                 path="/login"
-                element={<SignIn />}
-            />
-
-
-            {/* =========================
-                APPLICATION ROOT
-            ========================== */}
-
-            <Route
-                path="/"
-                element={<Navigate to="/overview" replace />}
-            />
-
-
-            {/* =========================
-                EXECUTIVE OVERVIEW
-            ========================== */}
-
-            <Route
-                path="/overview"
                 element={
-                    <AppLayout>
-                        <ExecutiveOverview />
-                    </AppLayout>
+                    <PublicRoute>
+                        <SignIn />
+                    </PublicRoute>
                 }
             />
 
 
-            {/* =========================
+            {/* ==================================================
+                DEFAULT
+            ================================================== */}
+
+            <Route
+                path="/"
+                element={
+                    <Navigate
+                        to="/overview"
+                        replace
+                    />
+                }
+            />
+
+
+            {/* ==================================================
+                EXECUTIVE OVERVIEW
+            ================================================== */}
+
+            <Route
+                path="/overview"
+                element={
+                    <ProtectedRoute>
+                        <AppLayout hideHeader>
+                            <ExecutiveOverview />
+                        </AppLayout>
+                    </ProtectedRoute>
+                }
+            />
+
+
+            {/* ==================================================
                 FINANCE
-            ========================== */}
+            ================================================== */}
 
             <Route
                 path="/transactions"
                 element={
-                    <AppLayout>
-                        <PlaceholderPage
-                            section="Finance"
-                            title="Transactions"
-                            description="Manage income and expense records, search financial activity and review transaction details."
-                        />
-                    </AppLayout>
+                    <ProtectedRoute>
+                        <AppLayout>
+                            <Transactions />
+                        </AppLayout>
+                    </ProtectedRoute>
                 }
             />
 
             <Route
                 path="/projects"
                 element={
-                    <AppLayout>
-                        <PlaceholderPage
-                            section="Finance"
-                            title="Projects"
-                            description="Monitor project budgets, spending, revenue and financial performance."
-                        />
-                    </AppLayout>
+                    <ProtectedRoute>
+                        <AppLayout>
+                            <Projects />
+                        </AppLayout>
+                    </ProtectedRoute>
                 }
             />
 
             <Route
                 path="/categories"
                 element={
-                    <AppLayout>
-                        <PlaceholderPage
-                            section="Finance"
-                            title="Categories"
-                            description="Configure revenue and expense classifications and cost behaviour."
-                        />
-                    </AppLayout>
+                    <ProtectedRoute>
+                        <AppLayout>
+                            <Categories />
+                        </AppLayout>
+                    </ProtectedRoute>
                 }
             />
 
             <Route
                 path="/tax-centre"
                 element={
-                    <AppLayout>
-                        <PlaceholderPage
-                            section="Finance"
-                            title="Tax Centre"
-                            description="Review tax estimates, tax settings and collected-versus-paid tax information."
-                        />
-                    </AppLayout>
+                    <ProtectedRoute>
+                        <AppLayout>
+                            <TaxCentre />
+                        </AppLayout>
+                    </ProtectedRoute>
                 }
             />
 
 
-            {/* =========================
+            {/* ==================================================
                 ANALYTICS
-            ========================== */}
+            ================================================== */}
 
             <Route
                 path="/reports"
                 element={
-                    <AppLayout>
-                        <PlaceholderPage
-                            section="Analytics"
-                            title="Reports"
-                            description="Generate financial summaries, cash-flow reports and project performance reports."
-                        />
-                    </AppLayout>
+                    <ProtectedRoute>
+                        <AppLayout>
+                            <Reports />
+                        </AppLayout>
+                    </ProtectedRoute>
                 }
             />
 
             <Route
                 path="/data-import"
                 element={
-                    <AppLayout>
-                        <PlaceholderPage
-                            section="Analytics"
-                            title="Data Import"
-                            description="Upload, map, validate and import financial records from CSV files."
-                        />
-                    </AppLayout>
+                    <ProtectedRoute>
+                        <AppLayout>
+                            <DataImport />
+                        </AppLayout>
+                    </ProtectedRoute>
                 }
             />
 
 
-            {/* =========================
+            {/* ==================================================
                 ADMINISTRATION
-            ========================== */}
+            ================================================== */}
 
             <Route
                 path="/users"
                 element={
-                    <AppLayout>
-                        <PlaceholderPage
-                            section="Administration"
-                            title="User Management"
-                            description="Manage users, roles, account status and access permissions."
-                        />
-                    </AppLayout>
+                    <ProtectedRoute>
+                        <AppLayout>
+                            <UserManagement />
+                        </AppLayout>
+                    </ProtectedRoute>
                 }
             />
 
             <Route
                 path="/audit-log"
                 element={
-                    <AppLayout>
-                        <PlaceholderPage
-                            section="Administration"
-                            title="Audit Log"
-                            description="Review financial and administrative activity with a traceable audit history."
-                        />
-                    </AppLayout>
+                    <ProtectedRoute>
+                        <AppLayout>
+                            <AuditLog />
+                        </AppLayout>
+                    </ProtectedRoute>
                 }
             />
 
             <Route
                 path="/settings"
                 element={
-                    <AppLayout>
-                        <PlaceholderPage
-                            section="Administration"
-                            title="Settings"
-                            description="Configure company preferences, currency, fiscal year and dashboard defaults."
-                        />
-                    </AppLayout>
+                    <ProtectedRoute>
+                        <AppLayout>
+                            <Settings />
+                        </AppLayout>
+                    </ProtectedRoute>
                 }
             />
 
 
-            {/* =========================
-                ACCOUNT
-            ========================== */}
+            {/* ==================================================
+                PROFILE
+            ================================================== */}
 
             <Route
                 path="/profile"
                 element={
-                    <AppLayout>
-                        <PlaceholderPage
-                            section="Account"
-                            title="Profile"
-                            description="Manage your profile information, security preferences and account settings."
-                        />
-                    </AppLayout>
+                    <ProtectedRoute>
+                        <AppLayout>
+                            <Profile />
+                        </AppLayout>
+                    </ProtectedRoute>
                 }
             />
 
 
-            {/* =========================
+            {/* ==================================================
                 FALLBACK
-            ========================== */}
+            ================================================== */}
 
             <Route
                 path="*"
-                element={<Navigate to="/overview" replace />}
+                element={
+                    <Navigate
+                        to="/overview"
+                        replace
+                    />
+                }
             />
 
         </Routes>

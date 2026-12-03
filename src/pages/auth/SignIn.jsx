@@ -8,11 +8,68 @@ import {
     ShieldCheck,
 } from "lucide-react";
 import { useState } from "react";
+import { useNavigate } from "react-router-dom";
 
 import "./SignIn.css";
 
 function SignIn() {
-    const [showPassword, setShowPassword] = useState(false);
+    const navigate = useNavigate();
+
+    const [showPassword, setShowPassword] =
+        useState(false);
+
+    const [email, setEmail] =
+        useState("");
+
+    const [password, setPassword] =
+        useState("");
+
+    const [rememberMe, setRememberMe] =
+        useState(false);
+
+    const [error, setError] =
+        useState("");
+
+    const [isLoading, setIsLoading] =
+        useState(false);
+
+    const handleSubmit = (event) => {
+        event.preventDefault();
+
+        setError("");
+
+        if (!email.trim() || !password.trim()) {
+            setError(
+                "Please enter your email address and password."
+            );
+            return;
+        }
+
+        setIsLoading(true);
+
+        window.setTimeout(() => {
+            localStorage.setItem(
+                "tcci-authenticated",
+                "true"
+            );
+
+            localStorage.setItem(
+                "tcci-user-email",
+                email.trim()
+            );
+
+            localStorage.setItem(
+                "tcci-remember-me",
+                rememberMe ? "true" : "false"
+            );
+
+            setIsLoading(false);
+
+            navigate("/overview", {
+                replace: true,
+            });
+        }, 500);
+    };
 
     return (
         <div className="tcci-login-page">
@@ -28,7 +85,6 @@ function SignIn() {
                 <div className="visual-glow glow-one" />
                 <div className="visual-glow glow-two" />
 
-                {/* Top branding */}
                 <div className="visual-brand">
 
                     <div className="tcci-logo-mark">
@@ -46,7 +102,6 @@ function SignIn() {
 
                 </div>
 
-                {/* Main Hero */}
                 <div className="visual-content">
 
                     <span className="visual-eyebrow">
@@ -69,7 +124,6 @@ function SignIn() {
 
                 </div>
 
-                {/* 3D Financial Orb */}
                 <div className="financial-orbit">
 
                     <div className="orbit-ring ring-one" />
@@ -99,7 +153,6 @@ function SignIn() {
 
                 </div>
 
-                {/* Floating information cards */}
                 <div className="floating-card card-revenue">
 
                     <div className="floating-card-icon">
@@ -107,8 +160,13 @@ function SignIn() {
                     </div>
 
                     <div>
-                        <span>Financial Performance</span>
-                        <strong>Executive View</strong>
+                        <span>
+                            Financial Performance
+                        </span>
+
+                        <strong>
+                            Executive View
+                        </strong>
                     </div>
 
                 </div>
@@ -119,7 +177,10 @@ function SignIn() {
 
                     <div>
                         <span>Security</span>
-                        <strong>Enterprise Protected</strong>
+
+                        <strong>
+                            Enterprise Protected
+                        </strong>
                     </div>
 
                 </div>
@@ -130,12 +191,14 @@ function SignIn() {
 
                     <div>
                         <span>System Status</span>
-                        <strong>Operational</strong>
+
+                        <strong>
+                            Operational
+                        </strong>
                     </div>
 
                 </div>
 
-                {/* Company tagline */}
                 <div className="visual-footer">
 
                     <div className="footer-line" />
@@ -163,7 +226,6 @@ function SignIn() {
 
                 <div className="login-form-container">
 
-                    {/* Mobile / desktop brand */}
                     <div className="login-brand">
 
                         <div className="login-logo">
@@ -182,8 +244,6 @@ function SignIn() {
 
                     </div>
 
-
-                    {/* Heading */}
                     <div className="login-heading">
 
                         <span>
@@ -201,16 +261,13 @@ function SignIn() {
 
                     </div>
 
-
-                    {/* Login Form */}
                     <form
                         className="tcci-login-form"
-                        onSubmit={(event) =>
-                            event.preventDefault()
-                        }
+                        onSubmit={handleSubmit}
                     >
 
                         {/* Email */}
+
                         <div className="login-field">
 
                             <label htmlFor="email">
@@ -224,6 +281,12 @@ function SignIn() {
                                 <input
                                     id="email"
                                     type="email"
+                                    value={email}
+                                    onChange={(event) =>
+                                        setEmail(
+                                            event.target.value
+                                        )
+                                    }
                                     placeholder="name@tcci.com.pk"
                                     autoComplete="email"
                                 />
@@ -234,6 +297,7 @@ function SignIn() {
 
 
                         {/* Password */}
+
                         <div className="login-field">
 
                             <div className="field-label-row">
@@ -245,6 +309,11 @@ function SignIn() {
                                 <button
                                     type="button"
                                     className="forgot-button"
+                                    onClick={() =>
+                                        setError(
+                                            "Password recovery will be connected to the backend authentication service."
+                                        )
+                                    }
                                 >
                                     Forgot password?
                                 </button>
@@ -262,6 +331,12 @@ function SignIn() {
                                             ? "text"
                                             : "password"
                                     }
+                                    value={password}
+                                    onChange={(event) =>
+                                        setPassword(
+                                            event.target.value
+                                        )
+                                    }
                                     placeholder="Enter your password"
                                     autoComplete="current-password"
                                 />
@@ -271,7 +346,8 @@ function SignIn() {
                                     className="password-toggle"
                                     onClick={() =>
                                         setShowPassword(
-                                            !showPassword
+                                            (current) =>
+                                                !current
                                         )
                                     }
                                     aria-label={
@@ -292,12 +368,33 @@ function SignIn() {
                         </div>
 
 
+                        {/* Error */}
+
+                        {error && (
+                            <div className="login-error-message">
+                                <ShieldCheck size={15} />
+                                <span>
+                                    {error}
+                                </span>
+                            </div>
+                        )}
+
+
                         {/* Remember */}
+
                         <div className="login-options">
 
                             <label className="remember-me">
 
-                                <input type="checkbox" />
+                                <input
+                                    type="checkbox"
+                                    checked={rememberMe}
+                                    onChange={(event) =>
+                                        setRememberMe(
+                                            event.target.checked
+                                        )
+                                    }
+                                />
 
                                 <span>
                                     Remember me
@@ -317,23 +414,28 @@ function SignIn() {
 
 
                         {/* Submit */}
+
                         <button
                             type="submit"
                             className="login-submit"
+                            disabled={isLoading}
                         >
 
                             <span>
-                                Sign In to TCCI
+                                {isLoading
+                                    ? "Signing in..."
+                                    : "Sign In to TCCI"}
                             </span>
 
-                            <ArrowRight size={18} />
+                            {!isLoading && (
+                                <ArrowRight size={18} />
+                            )}
 
                         </button>
 
                     </form>
 
 
-                    {/* Security note */}
                     <div className="login-security-note">
 
                         <div className="security-icon">
@@ -355,7 +457,6 @@ function SignIn() {
                     </div>
 
 
-                    {/* Bottom */}
                     <div className="login-bottom">
 
                         <span>
@@ -384,7 +485,11 @@ function SignIn() {
 ============================================================= */
 
 function DollarIcon() {
-    return <span className="orbit-symbol">$</span>;
+    return (
+        <span className="orbit-symbol">
+            $
+        </span>
+    );
 }
 
 function ChartIcon() {
